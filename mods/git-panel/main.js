@@ -65,7 +65,7 @@ export default class GitPanel extends View {
     this.tab = "changes"; this.limit = STEP; this.beat = 0; this.hot = null;
     this.files = []; this.branch = { name: "", upstream: null, ahead: 0, behind: 0 };
     this.commits = []; this.stashes = []; this.stashCount = 0; this.local = []; this.remote = []; this.ops = [];
-    this.busy = null; this.error = null; this.confirm = null; this.collapsed = new Set();
+    this.jobs = new Map(); this.error = null; this.confirm = null; this.collapsed = new Set();
     this.includeUntracked = true; this.amend = false; this.lastMsg = ""; this.sig = "";
     this.pending = null; this.checks = null; this.undo = null; this.drafts = new Map(); this.msgRoot = null; this.draftSeen = null;
     this.rebase = this.store.getItem("git.pullRebase") === "1";
@@ -107,23 +107,25 @@ export default class GitPanel extends View {
     cx.timer.every(1000, (cx) => {
       this.paletteCommand(cx);
       this.takeDraft(cx);
-      if (this.busy) return;
       if (!panelShown("graph")) { this.away = true; return; } // hidden panel: no git processes at all
       if (this.away) { this.away = false; this.refresh(cx, true); return; }
       // an inactive window does not poll, but a switch of space or folder must not leave the old repo on screen
       if (window()?.active === false) { if (JSON.stringify(location()) !== this.key) this.refresh(cx, true); return; }
       if (JSON.stringify(location()) !== this.key) this.refresh(cx, true);
-      else if (++this.beat % 4 === 0) this.refresh(cx);
+      else if (!this.busy && ++this.beat % 4 === 0) this.refresh(cx);
     });
   }
 
   close(cx) { return this.part?.close?.(cx); }
 
-  git(args, { read = false, timeout = 30000 } = {}) {
-    return exec("git", ["-c", "core.fsmonitor=false", ...(read ? READ : []), ...args], { cwd: this.root, on: this.on, timeout });
+  // `at` pins a job to the repo it started in: the panel is one for all spaces and may move on meanwhile.
+  git(args, { read = false, timeout = 30000, at = this } = {}) {
+    return exec("git", ["-c", "core.fsmonitor=false", ...(read ? READ : []), ...args], { cwd: at.root, on: at.on, timeout });
   }
 
-  sh(script, args = []) { return shx(["-c", script, "_", ...args], { cwd: this.root, on: this.on, timeout: 30000 }); }
+  sh(script, args = [], at = this) { return shx(["-c", script, "_", ...args], { cwd: at.root, on: at.on, timeout: 30000 }); }
+  repoKey(at = this) { return `${at.on ?? ""}|${at.root ?? at.cwd}`; }
+  get busy() { return this.jobs.get(this.repoKey()) ?? null; }
 
   // ---- loading -------------------------------------------------------------
   refresh(cx, force = false) {
@@ -266,20 +268,27 @@ export default class GitPanel extends View {
   // Runs git commands one after another, stops at the first failure, then reloads everything.
   act(label, list, cx, timeout = 30000) {
     if (this.busy || !this.root) return;
-    this.busy = label; this.error = null; this.confirm = null; this.pending = null; this.checks = null; cx.notify();
+    const at = { root: this.root, on: this.on }, repo = this.repoKey(at), branch = this.branch.name;
+    this.jobs.set(repo, label); this.error = null; this.confirm = null; this.pending = null; this.checks = null; cx.notify();
     cx.spawn(async (cx) => {
+      let error = null;
       try {
         for (const step of list) {
-          const args = typeof step === "function" ? await step() : step;
+          const args = typeof step === "function" ? await step(at, cx) : step; // cx: the click's is dead by now
           if (!args) continue;
-          if (args.error) { this.error = args.error; break; }
-          const r = await this.git(args, { timeout });
-          if (r.code !== 0) { this.error = friendly(r); break; }
+          if (args.error) { error = args.error; break; }
+          const r = await this.git(args, { timeout, at });
+          if (r.code !== 0) { error = friendly(r); break; }
         }
         const DONE = { Fetching: "Fetched", Pulling: "Pulled", Pushing: "Pushed", Syncing: "Synced", Publishing: "Published", "Committing & pushing": "Committed and pushed" };
-        if (!this.error && DONE[label]) notify({ title: DONE[label], body: this.branch.name, level: "success", timeout: 2500 });
-      } catch (e) { this.error = String(e?.message ?? e); }
-      this.busy = null;
+        if (!error && DONE[label]) notify({ title: DONE[label], body: branch, level: "success", timeout: 2500 });
+      } catch (e) { error = String(e?.message ?? e); }
+      this.jobs.delete(repo);
+      if (repo !== this.repoKey()) { // moved to another repo: say it, but not inside this one's panel
+        if (error) notify({ title: `${label} failed`, body: `${baseName(at.root)}: ${error}`, level: "error", timeout: 8000 });
+        cx.notify(); return;
+      }
+      this.error = error;
       await this.load(true).catch((e) => { this.fatal = String(e?.message ?? e); });
       if (this.error === CONFLICTS && this.ops.length) this.error = null; // the "in progress" banner already says it
       cx.notify();
@@ -290,24 +299,24 @@ export default class GitPanel extends View {
 
   stage(p, cx) {
     const f = this.files.find((x) => x.path === p);
-    this.act("Staging", [async () => {
-      if (f && isConflict(f) && (await markerFiles((a, b) => this.sh(a, b), [p])).length) return this.toConflict(p);
+    this.act("Staging", [async (at) => {
+      if (f && isConflict(f) && (await markerFiles((a, b) => this.sh(a, b, at), [p])).length) return this.toConflict(p, at);
       return ["add", "--", p];
     }], cx);
   }
   // A file with markers is not staged: its Conflict tab opens instead.
-  toConflict(path) {
-    this.openChange({ x: "U", y: "U", path });
+  toConflict(path, at) {
+    if (this.repoKey(at) === this.repoKey()) this.openChange({ x: "U", y: "U", path });
     return { error: `${baseName(path)} still has conflict markers, so nothing was staged: resolve it in the Conflict tab.` };
   }
   unstage(p, cx) { this.act("Unstaging", [["reset", "-q", "--", p]], cx); }
   ask_(pending, cx) { this.pending = pending; this.error = null; cx.notify(); } // a yes/no banner for what cannot be taken back lightly
   stageAll(cx) {
-    this.ask_({ id: "stage-all", title: "Stage every change?", text: "git add -A. New files that look like secrets (.env, keys) are left out.", label: "Stage all", run: (cx) => this.act("Staging", [async () => {
-      const st = await this.git(["status", "--porcelain=v2", "-z", "--branch", "--no-renames", "--untracked-files=all"], { read: true });
+    this.ask_({ id: "stage-all", title: "Stage every change?", text: "git add -A. New files that look like secrets (.env, keys) are left out.", label: "Stage all", run: (cx) => this.act("Staging", [async (at) => {
+      const st = await this.git(["status", "--porcelain=v2", "-z", "--branch", "--no-renames", "--untracked-files=all"], { read: true, at });
       if (st.code !== 0) return { error: friendly(st) };
-      const plan = await stageAllPlan((a, b) => this.sh(a, b), parseStatus(st.stdout).files);
-      if (plan.marked) return this.toConflict(plan.marked[0]);
+      const plan = await stageAllPlan((a, b) => this.sh(a, b, at), parseStatus(st.stdout).files);
+      if (plan.marked) return this.toConflict(plan.marked[0], at);
       if (plan.skipped.length) notify({ title: `Left out ${plan.skipped.length} secret-looking file${plan.skipped.length > 1 ? "s" : ""}`, body: `${plan.skipped.join(", ")}: use its + if you mean to stage it`, level: "warning", timeout: 8000 });
       return plan.args;
     }], cx) }, cx);
@@ -315,21 +324,21 @@ export default class GitPanel extends View {
   unstageAll(cx) { this.act("Unstaging", [["reset", "-q"]], cx); }
   discard(f, cx) {
     this.undo = null;
-    this.act("Discarding", [async () => {
-      const id = String(Date.now()), sh = (a, b) => this.sh(a, b);
+    this.act("Discarding", [async (at, cx) => {
+      const id = String(Date.now()), sh = (a, b) => this.sh(a, b, at);
       await saveForUndo(sh, f.path, id);
-      const r = await this.git(f.x === "?" ? ["clean", "-fd", "--", f.path] : ["restore", "--", f.path]);
+      const r = await this.git(f.x === "?" ? ["clean", "-fd", "--", f.path] : ["restore", "--", f.path], { at });
       if (r.code !== 0) return { error: friendly(r) };
-      const undo = { path: f.path, id, after: await stateOf(sh, f.path) };
+      const undo = { path: f.path, id, after: await stateOf(sh, f.path), repo: this.repoKey(at) };
       this.undo = undo; cx.timer.after(20000, () => { if (this.undo === undo) { this.undo = null; cx.notify(); } });
       return null;
     }], cx);
   }
   undoLast(cx) {
     const undo = this.undo;
-    if (!undo) return;
+    if (!undo || undo.repo !== this.repoKey()) return;
     this.undo = null;
-    this.act("Restoring", [async () => { const e = await undoDiscard((a, b) => this.sh(a, b), undo); return e ? { error: e } : null; }], cx);
+    this.act("Restoring", [async (at) => { const e = await undoDiscard((a, b) => this.sh(a, b, at), undo); return e ? { error: e } : null; }], cx);
   }
   fetch(cx) { this.act("Fetching", [["fetch", "--all", "--prune"]], cx, NET); }
   pullArgs() { return ["pull", "--no-edit", this.rebase ? "--rebase" : "--no-rebase"]; }
@@ -350,15 +359,16 @@ export default class GitPanel extends View {
   // act() needs a repo root, which a folder without a repo has not got yet
   init_(cx) {
     if (this.busy) return;
-    this.busy = "Initialising"; cx.notify();
+    const repo = this.repoKey();
+    this.jobs.set(repo, "Initialising"); cx.notify();
     cx.spawn(async (cx) => {
       const r = await exec("git", ["-c", "core.fsmonitor=false", "init"], { cwd: this.cwd, on: this.on }).catch((e) => ({ code: 1, stderr: String(e) }));
       if (r.code !== 0) this.error = friendly(r);
-      this.busy = null; this.key = null; await this.load(true).catch(() => {}); cx.notify();
+      this.jobs.delete(repo); this.key = null; await this.load(true).catch(() => {}); cx.notify();
     });
   }
   // the first commit has no parent: un-commit it by deleting the branch ref (files stay staged)
-  undoCommit(cx) { this.act("Undoing commit", [async () => (await this.git(["rev-parse", "-q", "--verify", "HEAD~1"], { read: true })).code === 0 ? ["reset", "--soft", "HEAD~1"] : ["update-ref", "-d", "HEAD"]], cx); }
+  undoCommit(cx) { this.act("Undoing commit", [async (at) => (await this.git(["rev-parse", "-q", "--verify", "HEAD~1"], { read: true, at })).code === 0 ? ["reset", "--soft", "HEAD~1"] : ["update-ref", "-d", "HEAD"]], cx); }
   stashPush(cx) {
     const a = ["stash", "push"];
     if (this.includeUntracked) a.push("-u");
@@ -367,10 +377,10 @@ export default class GitPanel extends View {
     this.act("Stashing", [a], cx);
   }
   stashOp(op, s, cx) {
-    this.act(op, [async () => {
-      if ((await this.git(["rev-parse", "-q", "--verify", s.ref], { read: true })).stdout?.trim() !== s.hash) return { error: "The stash list changed (something else stashed or dropped). Nothing was done; check the list again." };
+    this.act(op, [async (at) => {
+      if ((await this.git(["rev-parse", "-q", "--verify", s.ref], { read: true, at })).stdout?.trim() !== s.hash) return { error: "The stash list changed (something else stashed or dropped). Nothing was done; check the list again." };
       if (op === "drop") return ["stash", op, s.ref];
-      const r = await this.git(["stash", op, "--index", s.ref]); // --index: what was staged comes back staged
+      const r = await this.git(["stash", op, "--index", s.ref], { at }); // --index: what was staged comes back staged
       if (r.code === 0) return null;
       if (!/without --index|conflicts in index|index was not unstashed/i.test(`${r.stderr}${r.stdout}`)) return { error: friendly(r) };
       notify({ title: "Staged split not restored", body: "The stash no longer fits the index, so its changes come back unstaged", level: "warning" });
@@ -387,7 +397,7 @@ export default class GitPanel extends View {
     this.act("Creating branch", [["switch", "-c", n]], cx);
   }
   abort(kind, cx) { this.act("Aborting", [[kind, "--abort"]], cx); }
-  continueOp(kind, cx) { this.checked(() => this.act("Continuing", [["-c", "core.editor=true", kind, "--continue"]], cx), cx); }
+  continueOp(kind, cx) { this.checked((cx) => this.act("Continuing", [["-c", "core.editor=true", kind, "--continue"]], cx), cx); }
 
   toggleAmend(cx) {
     this.amend = !this.amend;
@@ -410,12 +420,16 @@ export default class GitPanel extends View {
   // Runs `go` straight away, or after the person has seen what the pre-commit check found.
   checked(go, cx) {
     if (this.busy || !this.root) return;
-    this.busy = "Checking"; this.error = null; this.checks = null; cx.notify();
+    const at = { root: this.root, on: this.on }, repo = this.repoKey(at);
+    this.jobs.set(repo, "Checking"); this.error = null; this.checks = null; cx.notify();
     cx.spawn(async (cx) => {
-      let found = null;
-      try { found = await precheck((a) => this.git(a, { read: true }), (a, b) => this.sh(a, b)); } catch (e) { this.error = `Could not check the staged files: ${e?.message ?? e}`; }
-      this.busy = null;
-      if (found?.length) this.checks = { found, go }; else if (found) go();
+      let found = null, error = null;
+      try { found = await precheck((a) => this.git(a, { read: true, at }), (a, b) => this.sh(a, b, at)); } catch (e) { error = `Could not check the staged files: ${e?.message ?? e}`; }
+      this.jobs.delete(repo);
+      if (repo !== this.repoKey()) notify({ title: "Commit not made", body: `${baseName(at.root)}: you moved to another repo while it was being checked`, level: "warning", timeout: 6000 });
+      else if (found?.length) this.checks = { found, go };
+      else if (found) go(cx); // not the click's context: it died at the first await, and the commit never started
+      else this.error = error;
       cx.notify();
     });
   }
@@ -425,7 +439,7 @@ export default class GitPanel extends View {
     const why = this.whyNot();
     if (why) { this.error = why; cx.notify(); return; }
     const push = andPush && !this.amend;
-    const run = (cx) => this.checked(() => this.doCommit(push, cx), cx);
+    const run = (cx) => this.checked((cx) => this.doCommit(push, cx), cx);
     if (push) this.confirmPush("Commit and push", run, cx); else run(cx);
   }
 
@@ -433,7 +447,11 @@ export default class GitPanel extends View {
     const m = this.msg.trim(), amend = this.amend;
     const list = [amend ? ["commit", "--amend", ...(m ? ["-m", m] : ["--no-edit"])] : ["commit", ...(m ? ["-m", m] : ["--no-edit"])],
       // the message is cleared only once the commit is in: a failing hook must not eat it
-      () => { this.msgIn.set_value(""); this.msg = ""; this.amend = false; return null; }];
+      (at) => {
+        const repo = this.repoKey(at); // only the committed repo's message is cleared
+        if (repo === this.msgRoot) { this.msgIn.set_value(""); this.msg = ""; this.amend = false; } else this.drafts.set(repo, "");
+        return null;
+      }];
     if (andPush) list.push(this.pushArgs());
     this.act(amend ? "Amending" : andPush ? "Committing & pushing" : "Committing", list, cx, NET);
   }
@@ -447,7 +465,7 @@ export default class GitPanel extends View {
       .when(found.length > 6, (el) => el.child(div().text_size(TYPE.meta).text_color(t.dim).child(`and ${found.length - 6} more`)))
       .child(h_flex().gap(6).flex_wrap()
         .when(!!markers, (el) => el.child(u.button("checks-open", "Open file", () => openInEditor(this.root, this.on, `${this.root}/${markers.path}`, markers.line), { size: "sm" })))
-        .child(u.confirm("anyway", "Commit anyway", this.confirm === "anyway", this.arm("anyway"), (cx) => { close(cx); go(); }))
+        .child(u.confirm("anyway", "Commit anyway", this.confirm === "anyway", this.arm("anyway"), (cx) => { close(cx); go(cx); }))
         .child(u.button("checks-x", "Cancel", close, { variant: "ghost", size: "sm" })));
   }
 

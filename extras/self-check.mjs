@@ -174,4 +174,15 @@ for (const m of fs.readdirSync(root)) for (const f of fs.readdirSync(path.join(r
   const dt = await import(new URL("../mods/git-panel/difftext.js", import.meta.url));
   try { dt.selfTest(); } catch (e) { ok(false, `difftext: ${e.message}`); }
 }
+// A click's cx dies at the first await, so no button handler may call an async method that keeps using it.
+{
+  const fs = await import("node:fs"), mods = new URL("../mods/", import.meta.url);
+  for (const mod of fs.readdirSync(mods)) {
+    const files = fs.readdirSync(new URL(`${mod}/`, mods)).filter((f) => f.endsWith(".js"));
+    const src = files.map((f) => fs.readFileSync(new URL(`${mod}/${f}`, mods), "utf8")).join("\n");
+    for (const [, name] of src.matchAll(/(?<!async )\(cx\) => this\.([\w$]+)\(/g))
+      if (new RegExp(`^  async ${name.replace("$", "\\$")}\\([^)]*\\bcx\\b`, "m").test(src)) throw new Error(`${mod}: ${name}() is async and called from a click: use cx.spawn inside it`);
+  }
+}
+
 console.log(process.exitCode ? "self-check FAILED" : "self-check ok");

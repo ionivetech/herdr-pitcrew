@@ -89,7 +89,8 @@ v.runs.set("/w/app|npm|a", { code: 3, tab: "t1", item: { name: "a" } });
 v.runs.set("/w/app|npm|b", { code: 0 }).set("/w/app|npm|c", { code: 130, stopped: true }).set("/x|npm|d", { code: 1 });
 assert.equal(v.failedRuns().length, 1);
 hcOut = "password=hunter2secret\nError: boom\n";
-await v.sendTask("/w/app|npm|a", cx);
+v.sendTask("/w/app|npm|a", cx);
+await done();
 assert.ok(shared["notes.add"].t.includes("Error: boom") && !shared["notes.add"].t.includes("hunter2secret") && shared["notes.add"].space === "s1");
 
 // a run whose tab was closed before it ended is forgotten

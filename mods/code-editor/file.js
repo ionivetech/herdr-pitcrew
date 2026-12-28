@@ -481,11 +481,13 @@ export class FileTab {
       .child(v_flex().id("cf-list").flex_1().min_h(0).overflow_y_scrollbar().pt(8).pb(24).bg(t.background).text_size(TYPE.mono).children(blocks));
   }
 
-  async toggleBlame(cx) {
+  toggleBlame(cx) {
     this.blameOn = !this.blameOn;
     this.store.setItem("ce.blame", this.blameOn ? "1" : "0");
-    if (this.blameOn && this.blame === null && !this.blameBusy) await this.toggleBlameLoad(cx);
-    cx.notify();
+    cx.spawn(async (cx) => { // a click's cx dies at the first await
+      if (this.blameOn && this.blame === null && !this.blameBusy) await this.toggleBlameLoad(cx);
+      cx.notify();
+    });
   }
 
   // Which line the caret is on, only while Blame is on (a ~600 ms tick that does nothing otherwise).
