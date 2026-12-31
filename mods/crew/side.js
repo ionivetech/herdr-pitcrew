@@ -1,7 +1,7 @@
 // The sidebar: what needs the person first (answerable in place), then every space with its crew.
 import { div, image, svg } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
-import { agents, exec, home, openOverlay, panes, run, setAgentOrder, setBadge, setShared, shared, spaces, terminals, theme, window } from "herdr";
+import { agents, exec, focused, home, openOverlay, panes, run, setAgentOrder, setBadge, setShared, shared, spaces, terminals, theme, window } from "herdr";
 import { age, agentState, counts, firstLine, headline, needs, nowTasks, planWaits, openQuestions, plural, repoState, stepLine, taskState } from "./model.js";
 import { Store, openLead, peek } from "./store.js";
 import { TOKENS, avatar, button, clip, glyph, ico, spaceFill, tone } from "./ui.js";
@@ -72,11 +72,11 @@ export class Side {
         .child(div().truncate().text_size(11.5).line_height("16px").text_color(t.dim).child(sub)).when(Boolean(extra), (el) => el.child(extra)));
   }
 
-  // One agent or task under its space. `now`: what it is doing this moment.
-  row(t, id, mark, status, title, meta, onClick, terminal, now) {
-    return h_flex().id(id).h(now ? 42 : 28).px(8).gap(9).items_center().rounded(8).cursor_pointer().hover((s) => s.bg(t.hover)).on_click((_e, cx) => { cx.stop_propagation(); onClick(cx); })
+  // One agent or task under its space. `now`: what it is doing this moment. `on`: its terminal is the one you are in.
+  row(t, id, mark, status, title, meta, onClick, terminal, now, on = false) {
+    return h_flex().id(id).relative().h(now ? 42 : 28).px(8).gap(9).items_center().rounded(8).cursor_pointer().when(on, (el) => el.bg(t.selected).child(div().absolute().left(-7).top(7).bottom(7).w(2).rounded(1).bg(t.accent))).when(!on, (el) => el.hover((s) => s.bg(t.hover))).on_click((_e, cx) => { cx.stop_propagation(); onClick(cx); })
       .child(mark)
-      .child(v_flex().flex_1().min_w(0).child(div().truncate().text_size(12.5).line_height("17px").text_color(["working", "blocked"].includes(status) ? t.foreground : t.muted).child(title))
+      .child(v_flex().flex_1().min_w(0).child(div().truncate().text_size(12.5).line_height("17px").text_color(on || ["working", "blocked"].includes(status) ? t.foreground : t.muted).child(title))
         .when(Boolean(now), (el) => el.child(div().truncate().text_size(11.5).line_height("16px").text_color(t.dim).child(now))))
       .child(div().flex_none().text_size(11).text_color(t.dim).child(meta))
       .when(Boolean(terminal), (el) => el.child(div().id(`${id}-term`).flex_none().text_color(t.dim).opacity(0.7).hover((s) => s.opacity(1).text_color(t.foreground)).tooltip("Look at its terminal")
@@ -91,10 +91,10 @@ export class Side {
     const tabs = new Set(space.tabs.map((x) => x.id)), mark = (p) => (p?.icon ? (p.tint ? svg(p.icon).size(14).flex_none().text_color(t.muted) : image(p.icon).size(14).flex_none()) : ico("terminal", 14).text_color(t.dim));
     // A dev server, an editor: anything in a pane that is neither an agent nor an empty shell.
     const programs = all.filter((p) => tabs.has(p.tab) && p.terminal && !p.status && !known.has(p.terminal) && p.program && !p.program.shell && !p.program.agent)
-      .map((p) => this.row(t, `prog-${p.terminal}`, mark(p.program), "idle", p.name || p.program.name, base(p.cwd), () => { run("space.select", { id: space.id }); run("tab.select", { id: p.tab }); }));
+      .map((p) => this.row(t, `prog-${p.terminal}`, mark(p.program), "idle", p.name || p.program.name, base(p.cwd), () => { run("space.select", { id: space.id }); run("tab.select", { id: p.tab }); }, null, null, p.terminal === this.here));
     return [...agents().filter((a) => a.space === space.id && !known.has(a.address)).map((a) => {
       const icon = mark(a.program), quiet = a.status === "idle";
-      return this.row(t, `agent-${a.address}`, icon, a.status, titleOf(a), "", () => run("agent.focus", { terminal: a.address }), null, say(a)).when(!quiet, (el) => el.child(glyph(t, a.status, 13)));
+      return this.row(t, `agent-${a.address}`, icon, a.status, titleOf(a), "", () => run("agent.focus", { terminal: a.address }), null, say(a), a.address === this.here).when(!quiet, (el) => el.child(glyph(t, a.status, 13)));
     }), ...programs];
   }
 
@@ -103,12 +103,12 @@ export class Side {
     const job = this.store.job(s.id), c = counts(job), now = Date.now(), others = this.others(t, s, known), line = headline(job), git = this.git.get(s.id);
     const about = [s.branch ?? this.folder(s)?.replace(home(), "~"), git?.changed ? `${git.changed} changed` : null, git?.ahead ? `${git.ahead} to push` : null].filter(Boolean).join(" · ");
     const menu = () => openOverlay({ mod: "sheet-side", kind: "popup", width: 220, height: 260, props: { menu: "space", space: s.id } });
-    const crew = !job ? [] : [this.row(t, `lead-${s.id}`, ico("lead", 13).text_color(t.accent), job.report ? "done" : "working", "Lead", s.active ? "" : line, (cx) => openLead(cx, s.id, job), null, s.active && !job.report ? (planWaits(job) ? "Waiting for your approval" : job.lead.now) : null).when(c.total > 0, (el) => el.child(div().flex_none().text_size(11).text_color(t.dim).child(`${c.done}/${c.total}`))),
+    const crew = !job ? [] : [this.row(t, `lead-${s.id}`, ico("lead", 13).text_color(t.accent), job.report ? "done" : "working", "Lead", s.active ? "" : line, (cx) => openLead(cx, s.id, job), null, s.active && !job.report ? (planWaits(job) ? "Waiting for your approval" : job.lead.now) : null, job.lead.terminal === this.here).when(c.total > 0, (el) => el.child(div().flex_none().text_size(11).text_color(t.dim).child(`${c.done}/${c.total}`))),
       ...(!s.active ? [] : nowTasks(job).map((x) => { const st = taskState(job, x);
-        return this.row(t, `task-${s.id}-${x.id}`, glyph(t, st, 13), st, x.title, st === "working" ? age(now - x.started) : "", (cx) => openLead(cx, s.id, job, { task: x.id }), st === "working" || st === "blocked" ? x.terminal : null, st === "working" ? stepLine(x.steps?.at(-1), true) : null); }))];
-    const under = [...crew, ...others];
+        return this.row(t, `task-${s.id}-${x.id}`, glyph(t, st, 13), st, x.title, st === "working" ? age(now - x.started) : "", (cx) => openLead(cx, s.id, job, { task: x.id }), st === "working" || st === "blocked" ? x.terminal : null, st === "working" ? stepLine(x.steps?.at(-1), true) : null, Boolean(x.terminal) && x.terminal === this.here); }))];
+    const under = [...crew, ...others], inside = [job?.lead, ...(job?.tasks ?? [])].some((x) => x?.terminal && x.terminal === this.here) || agents().some((a) => a.space === s.id && a.address === this.here); // then the line below carries the strong mark
     return v_flex().flex_none().gap(1).pb(under.length ? 6 : 0)
-      .child(h_flex().id(`space-${s.id}`).h(42).px(8).gap(10).items_center().rounded(10).cursor_pointer().when(s.active, (el) => el.bg(t.selected)).when(!s.active, (el) => el.hover((x) => x.bg(t.hover)))
+      .child(h_flex().id(`space-${s.id}`).h(42).px(8).gap(10).items_center().rounded(10).cursor_pointer().when(s.active, (el) => el.bg(inside ? t.hover : t.selected)).when(!s.active, (el) => el.hover((x) => x.bg(t.hover)))
         .on_click((_e, cx) => (s.active ? openLead(cx, s.id, job) : run("space.select", { id: s.id }))).on_mouse_down("right", menu)
         .child(avatar(s.name, spaceFill(s.id, i, shared("space.colors")), 24))
         .child(v_flex().flex_1().min_w(0).child(div().truncate().text_size(13).line_height("17px").font_medium().text_color(t.foreground).child(s.name)).child(div().truncate().text_size(11.5).line_height("16px").text_color(t.dim).child(about)))
@@ -127,6 +127,7 @@ export class Side {
   }
 
   render() {
+    this.here = focused()?.terminal ?? null;
     const t = theme(), all = spaces(), { list, known } = this.waiting(all), byId = new Map(all.map((s) => [s.id, s])), shown = list.filter((n) => byId.has(n.space)), done = this.finished(all, known);
     const badge = shown.length ? String(shown.length) : null;
     if (badge !== this.badge) { this.badge = badge; setBadge(badge); }
