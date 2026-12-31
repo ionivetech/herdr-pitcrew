@@ -160,6 +160,8 @@ export const commands = {
     return update(space, (_s, j) => (j?.tasks ?? []).filter((x) => x.decided && !x.decided.told).map((x) => { x.decided.told = true; const list = x.summary?.findings ?? []; return WORDS.decide(x, x.decided.fix.map((i) => list[i]), list); }).join("\n\n"));
   },
   review(space, _a, deliver = send) { commands.say(space, { to: "lead", text: WORDS.review }, deliver); },
+  // You are done with this exchange: it leaves the panel's foot and stays in Activity.
+  seen(space, { at }) { update(space, (_s, j) => { const m = need(j).talk?.find((x) => x.at === at); if (m) m.seen = true; }); },
   goon(space, _a, deliver = send) { commands.say(space, { to: "lead", text: WORDS.goon }, deliver); },
   // A hook of the person's own (a check for personal data, say) refused what an agent was given, so the agent has nothing to do. What may be
   // the reason is masked and the rest sent once more; when that is refused too, or there was nothing to mask, the job says so.

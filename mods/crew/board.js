@@ -376,7 +376,8 @@ export class Board {
   // The newest word between you and the lead. It stands above the input box, so the lists above leave it out.
   newest(job) {
     const x = taskOf(job, this.view);
-    return (job.talk ?? []).filter((m) => (m.from === "you" || m.to === "you") && (!x || m.about === x.id) && !m.settled && (m.unread || m.at > (job.ended ?? job.reports?.at(-1)?.at ?? 0)) && (m.reply || m.unread || m.from !== "you" || m.at > (job.planned ?? 0))).at(-1);
+    const last = (job.talk ?? []).filter((m) => (m.from === "you" || m.to === "you") && (!x || m.about === x.id) && !m.settled && (m.unread || m.at > (job.ended ?? job.reports?.at(-1)?.at ?? 0)) && (m.reply || m.unread || m.from !== "you" || m.at > (job.planned ?? 0))).at(-1);
+    return last?.seen ? undefined : last; // cleared: an older one does not take its place
   }
   // You talk to the lead only. On a task's page the message says which task it is about.
   composer(t, job) {
@@ -392,7 +393,7 @@ export class Board {
     const you = m.from === "you", to = (m.passed ?? []).map((id) => taskOf(job, id)?.title).filter(Boolean), all = this.open.has("last-word"), said = (you ? m.reply : m.text) ?? "";
     const late = Date.now() - m.at > 180000, waits = you && !m.reply && !late;
     const fate = !you ? null : m.unread ? "Not read yet: the lead looks when it is done with its current step" : !m.reply ? (late ? "The lead read it and did not answer here. Its terminal may say more" : "The lead is reading it. Its answer shows up here") : to.length ? `Passed on to ${to.length === 1 ? `"${clip(to[0], 44)}"` : plural(to.length, "task")}` : null;
-    const name = (who, at) => h_flex().gap(8).items_center().text_size(12).line_height("17px").child(div().flex_1().font_semibold().text_color(t.foreground).child(who)).when(Boolean(at), (el) => el.child(div().flex_none().text_color(t.dim).child(`${age(Date.now() - at)}${age(Date.now() - at) === "now" ? "" : " ago"}`)));
+    const name = (who, at) => h_flex().gap(8).items_center().text_size(12).line_height("17px").child(div().flex_1().font_semibold().text_color(t.foreground).child(who)).when(Boolean(at), (el) => el.child(div().flex_none().text_color(t.dim).child(`${age(Date.now() - at)}${age(Date.now() - at) === "now" ? "" : " ago"}`))).when(Boolean(at) && !m.unread && !waits, (el) => el.child(div().id("clear-word").flex_none().p(3).mr(-5).rounded(6).cursor_pointer().text_color(t.dim).hover((h) => h.bg(t.hover).text_color(t.foreground)).tooltip("Clear. It stays in Activity").on_click((_e, cx) => cx.spawn(async (cx) => { this.open.delete("last-word"); await this.store.act(cx, "seen", "seen", this.space, { at: m.at }); })).child(ico("x", 12))));
     const short = opening(said, 200), body = (text) => div().whitespace_normal().text_size(13).line_height("20px").text_color(t.foreground).child(text);
     // Your words stay small once there is an answer: the answer is what you look for here. A long one scrolls inside its box.
     return v_flex().id("last-word").px(13).py(11).gap(8).rounded(12).bg(t.foreground + "0a").border(1).border_color(t.foreground + "12")
