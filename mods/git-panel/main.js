@@ -788,7 +788,7 @@ export default class GitPanel extends View {
             .child(u.link(`ap-${s.ref}`, "Apply", (cx) => this.stashOp("apply", s, cx), { color: t.muted, tip: "Bring it back, keep the stash" }))
             .child(u.confirm(`dr-${s.ref}`, "Drop", armed, this.arm(`drop:${s.ref}`), (cx) => this.stashOp("drop", s, cx), { icon: "trash", tip: "Delete this stash" }))));
       });
-      list.push(v_flex().id("card-stash").flex_none().when(openStash, (el) => el.max_h(220).overflow_y_scrollbar()).border_t(1).border_color(u.line).children(stash));
+      list.push(v_flex().id("card-stash").flex_none().when(openStash, (el) => el.max_h(220).overflow_y_scroll()).border_t(1).border_color(u.line).children(stash));
     }
     // the keyboard sits on the lists only, so typing in the message box never moves the selection
     const keys = listKeys(this.ch, () => this.chSels.length, {

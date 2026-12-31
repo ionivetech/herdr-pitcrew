@@ -29,6 +29,7 @@ export class Roles {
   }
   choose(r, model, cx) { this.open = null; this.set(r, { model }, cx); }
   // The height ends in the middle of a line, so it shows that there is more to scroll to.
+  // overflow_y_scroll, not ..._scrollbar: with only a max height, the latter never scrolls.
   menu(t, r) {
     const now = this.of(r), list = this.found(r), head = (text) => div().flex_none().px(8).pt(8).pb(3).text_size(11).text_color(t.dim).child(text);
     const row = (m) => h_flex().id(`${r}-m-${m.id || "default"}`).h(28).px(8).gap(6).flex_none().items_center().rounded(6).cursor_pointer().hover((s) => s.bg(t.hover)).on_click((_e, cx) => this.choose(r, m.id, cx))
@@ -37,7 +38,7 @@ export class Roles {
     const newest = list.filter((m) => m.now), exact = list.filter((m) => !m.now);
     return v_flex().w(250).p(5).rounded(10).bg(t.popover).border(1).border_color(t.border).shadow_lg()
       .child(h_flex().h(30).px(8).gap(7).items_center().rounded(7).bg(t.background).border(1).border_color(t.input).child(ico("scout", 13).text_color(t.dim)).child(Input.new(this.find).flex_1().h_full().text_size(12.5).text_color(t.foreground)))
-      .child(v_flex().id(`${r}-list`).max_h(326).overflow_y_scrollbar().mode("always")
+      .child(v_flex().id(`${r}-list`).max_h(326).overflow_y_scroll()
         .when(newest.length > 0, (el) => el.child(head("Follows new releases")).children(newest.map(row)))
         .when(exact.length > 0, (el) => el.child(head(exact[0].typed ? "Not in the list. The agent must know this name" : `${newest.length ? "One exact version" : "Models"} · ${exact.filter((m) => m.id).length}`)).children(exact.map(row))));
   }

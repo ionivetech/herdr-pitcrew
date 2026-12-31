@@ -122,7 +122,7 @@ export class CompareTab {
     const picker = u.float(v_flex().w(340).p(5))
       .on_key_down(listKeys(this.pick, () => this.shownBases().slice(0, 300).length, { onEnter: (i, cx) => { const b = this.shownBases()[i]; if (b) this.useBase(b, cx); }, onEscape: (cx) => { this.menu = false; }, onMove: (i) => this.pickScroll.scroll_to_item(i) }))
       .child(u.field(Input, this.find, { icon: "search" }))
-      .child(v_flex().id("cmp-bases").mt(4).max_h(360).overflow_y_scrollbar().track_scroll(this.pickScroll).children(shown.map((b, i) => h_flex().id(`cmp-b-${b}`).flex_none().h(ROW.list).px(9).gap(8).items_center().rounded(RADIUS.control).cursor_pointer()
+      .child(v_flex().id("cmp-bases").mt(4).max_h(360).overflow_y_scroll().track_scroll(this.pickScroll).children(shown.map((b, i) => h_flex().id(`cmp-b-${b}`).flex_none().h(ROW.list).px(9).gap(8).items_center().rounded(RADIUS.control).cursor_pointer()
         .when(this.pick.sel === i, (el) => el.bg(u.rowSel)).hover((x) => x.bg(u.rowSel)).on_click((_e, cx) => this.useBase(b, cx))
         .child(u.ico("branch", ICO.ui).text_color(t.dim)).child(div().flex_1().min_w(0).truncate().child(b)).when(b === this.base, (el) => el.child(u.ico("check", ICO.ui).text_color(t.accent))))))
       .when(!shown.length, (el) => el.child(div().px(9).py(8).text_color(t.dim).child("No branch matches.")));

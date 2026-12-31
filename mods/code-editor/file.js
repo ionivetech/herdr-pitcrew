@@ -539,7 +539,7 @@ export class FileTab {
     const KIND = { function: t.info, method: t.info, class: t.accent, type: t.accent, variable: t.ai, constant: t.ai, heading: t.dim };
     return u.float(v_flex().w(360).max_h(440)).overflow_hidden()
       .child(div().flex_none().p(8).child(u.field(Input, this.outIn, { h: 28 })))
-      .child(v_flex().id("outline-list").flex_1().min_h(0).max_h(380).overflow_y_scrollbar().pb(6)
+      .child(v_flex().id("outline-list").flex_1().min_h(0).max_h(380).overflow_y_scroll().pb(6)
         .children(shown.map((s, i) => h_flex().id(`sym-${i}`).h(ROW.list).pl(10 + s.depth * 14).pr(10).mx(4).rounded(RADIUS.control).gap(8).items_center().cursor_pointer().hover((x) => x.bg(t.hover))
           .on_click((_e, cx) => this.jumpTo(s.line, cx))
           .child(u.ico(`sym-${KIND[s.kind] ? s.kind : "function"}`, ICO.ui).text_color(KIND[s.kind] ?? KIND.function))

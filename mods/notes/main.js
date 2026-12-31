@@ -413,7 +413,7 @@ export default class Notes extends View {
         .child(u.section("Scratch", { id: "pad-sec", open: this.padOpen, count: this.pads.length || null,
           onClick: (cx) => { this.padOpen = !this.padOpen; this.store.setItem("notes.padOpen", this.padOpen ? "1" : "0"); cx.notify(); },
           action: h_flex().flex_none().gap(6).items_center().when(this.expiring > 0, (el) => el.child(u.pill(`${this.expiring} expiring`, { color: t.warning, id: "pad-exp", tip: "Untouched scratch notes move to Trash after 7 days" }))).child(u.link("pad-open", "Find or new", () => run("mod.open", { name: "scratch" }), { tip: "Open the scratch popup" })).when(!!keyOf("mod.open:scratch"), (el) => el.child(u.kbd(keyOf("mod.open:scratch")))) }))
-        .when(this.padOpen && padRows.length > 0, (el) => el.child(v_flex().id("pad-list").max_h(ROW.list * 3).overflow_y_scrollbar().children(padRows)))
+        .when(this.padOpen && padRows.length > 0, (el) => el.child(v_flex().id("pad-list").max_h(ROW.list * 3).overflow_y_scroll().children(padRows)))
         .when(this.padOpen && !padRows.length, (el) => el.child(div().px(G).pb(4).text_size(TYPE.meta).text_color(t.dim).whitespace_normal().child("Throwaway notes outside your projects. Moved to Trash after 7 days untouched."))));
   }
 }
