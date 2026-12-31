@@ -74,7 +74,7 @@ Keys below are the macOS ones. On Windows and Linux, see [Shortcuts](#shortcuts)
 
 ![Crew: what needs you and every space on the left, the lead's terminal, and its question on the right](docs/screenshots/15-crew.png)
 
-- **Sidebar:** what needs you comes first and can be answered in place. Below it, every space with its lead, tasks, progress and changed lines.
+- **Sidebar:** what needs you comes first and can be answered in place, then every agent that finished while you looked elsewhere, until you open it. Below, every space with its agents, and its lead, tasks, progress and changed lines.
 - **Your own plan files:** a Markdown plan with waves, a ticket, a checklist or plain text. The lead follows its order and checks, skips what is marked done, and gives each worker only the lines it needs. It does not write to the plan file.
 - **Rounds:** a long plan runs up to 12 tasks at a time. Approve each round, or all of them; searches that change nothing start at once.
 - **Everything goes through the lead:** workers ask it, not you. It answers from the plan and the code, and brings you only the decisions that are yours. It sends wrong work back to the same worker, twice at most, then asks you.

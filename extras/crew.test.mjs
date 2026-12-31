@@ -46,5 +46,6 @@ try {
   assert.deepEqual(["claude-opus-5-6", "claude-haiku-4-5-20251001", "claude-opus-4-20250514", "cc/claude-fable-5-2", "opus", "gpt-x"].map(m.modelName), ["Opus 5.6", "Haiku 4.5", "Opus 4", "Fable 5.2", "Opus", "gpt-x"]);
   const list = m.claudeModels(["claude-opus-5-5", "claude-sonnet-5", "claude-opus-5-6", "other"], { sonnet: "claude-sonnet-4-6" });
   assert.deepEqual(list.map((x) => x.now ?? x.id), ["", "Opus 5.6", "Sonnet 4.6", "", "claude-opus-5-6", "claude-opus-5-5", "claude-sonnet-5"], "newest first, and your own settings decide what an alias means");
+  assert.deepEqual([[], [{ status: "idle" }], [{ status: "working" }, { status: "done" }]].map(m.agentLine), [null, "1 agent", "1 finished · 1 working"]);
   console.log("crew tests passed");
 } finally { fs.rmSync(home, { recursive: true, force: true }); }

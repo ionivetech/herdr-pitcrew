@@ -102,6 +102,8 @@ export function mask(text) {
     .replace(/\b[\w.+-]+@[\w-]+\.[\w.-]+\b/g, "[email]")
     .replace(/(?<![\w.])(\+\d[\d -]{8,16}\d|\d{10,17})(?![\w.])/g, "[number]");
 }
+// The person's own agents in one line, what matters first: "1 finished · 2 working".
+export const agentLine = (list) => [["blocked", "waiting for you"], ["done", "finished"], ["working", "working"]].map(([s, w]) => [list.filter((a) => a.status === s).length, w]).filter(([n]) => n).map(([n, w]) => `${n} ${w}`).join(" · ") || (list.length ? plural(list.length, "agent") : null);
 export function headline(job) {
   if (!job) return null;
   const c = counts(job);
