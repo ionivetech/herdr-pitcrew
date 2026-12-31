@@ -19,12 +19,18 @@ export class Side {
   // The folder a space shows first; its git state is read quietly, one space at a time.
   folder(s) { const tab = s.tabs.find((x) => x.active)?.id; return panes().find((p) => p.tab === tab && p.cwd)?.cwd ?? s.folder; }
   // The repo a space is about: its own folder's, or for a folder that holds several, the one its crew is in.
-  repo(s) { return s.branch ? this.folder(s) : nowTasks(this.store.job(s.id)).findLast((x) => x.root)?.root ?? null; }
+  async state(s) {
+    for (const root of [this.folder(s), nowTasks(this.store.job(s.id)).findLast((x) => x.root)?.root]) {
+      const r = root && await exec("git", ["--no-optional-locks", "-C", root, "status", "--porcelain", "--branch"], { timeout: 5000 }).catch(() => null);
+      if (r?.code === 0) return { ...repoState(r.stdout), root };
+    }
+    return null;
+  }
   look(cx) {
     if (this.looking || !window()?.visible) return;
     this.looking = true;
     cx.spawn(async (cx) => {
-      for (const s of spaces()) if (!s.machine) { const root = this.repo(s); if (!root) { this.git.delete(s.id); continue; } const r = await exec("git", ["--no-optional-locks", "-C", root, "status", "--porcelain", "--branch"], { timeout: 5000 }).catch(() => null); this.git.set(s.id, r?.code === 0 ? repoState(r.stdout) : null); }
+      for (const s of spaces()) if (!s.machine) this.git.set(s.id, await this.state(s));
       this.looking = false; cx.notify();
     });
   }
@@ -103,8 +109,8 @@ export class Side {
 
   // A space, and under it everything that runs there. The shown one also lists its crew's tasks.
   space(t, s, i, known) {
-    const last = this.store.job(s.id), job = last?.finished ? null : last, part = nowTasks(job), now = Date.now(), others = this.others(t, s, known), git = this.git.get(s.id), root = this.repo(s), base = (p) => p.split("/").filter(Boolean).at(-1);
-    const where = git ? [s.branch ? null : base(root), git.branch].filter(Boolean).join(" · ") : s.branch ?? this.folder(s)?.replace(home(), "~");
+    const last = this.store.job(s.id), job = last?.finished ? null : last, part = nowTasks(job), now = Date.now(), others = this.others(t, s, known), git = this.git.get(s.id), root = git?.root, base = (p) => p.split("/").filter(Boolean).at(-1);
+    const where = git ? [root === this.folder(s) ? null : base(root), git.branch].filter(Boolean).join(" · ") : s.branch ?? this.folder(s)?.replace(home(), "~");
     const menu = () => openOverlay({ mod: "sheet-side", kind: "popup", width: 220, height: 260, props: { menu: "space", space: s.id } });
     const said = !job ? null : planWaits(job) ? "Plan waiting for you" : job.report || openQuestions(job).length || openFindings(job).length || !s.active ? headline(job) : job.lead.now, waits = planWaits(job) || openQuestions(job).length || openFindings(job).length;
     const crew = !job ? [] : [this.row(t, `lead-${s.id}`, ico("lead", 14).text_color(t.accent), job.report ? "done" : "working", "Lead", part.length ? `${part.filter((x) => x.status === "done").length} of ${part.length}` : "", (cx) => openLead(cx, s.id, job), null, waits && !s.active ? null : said, job.lead.terminal === this.here),

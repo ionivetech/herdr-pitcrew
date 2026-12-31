@@ -447,10 +447,10 @@ export class Board {
     else if (this.tab === "changes") root.child(body("changed").child(this.changed(t, job)));
     else {
       const list = nowTasks(job).filter((y) => !planWaits(job) || y.status !== "queued"), title = (text) => div().flex_none().px(8).pt(10).pb(3).whitespace_normal().text_size(12).line_height("17px").font_medium().text_color(t.dim).child(text);
+      const rest = [...this.before(t, job), ...this.decided(t, job), ...(!planWaits(job) && job.later?.length ? [this.after(t, job)] : [])];
       root.child(body("crew-body").children(this.now(t, job))
         .when(list.length > 0, (el) => el.child(title(roundName(job)))).children(this.flow(t, list, (y, last) => this.task(t, job, y, last)))
-        .when(job.tasks.length > 0, (el) => el.child(title("The whole job"))).children(this.before(t, job)).children(this.decided(t, job))
-        .when(!planWaits(job) && Boolean(job.later?.length), (el) => el.child(this.after(t, job))));
+        .when(rest.length > 0, (el) => el.child(title("The whole job"))).children(rest));
       if (!openQuestions(job).length && openFindings(job).length) root.child(this.verdict(t, job, openFindings(job)[0]));
     }
     // The lead's terminal is gone, so nothing moves the job on until its session is open again.
