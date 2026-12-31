@@ -93,6 +93,6 @@ try {
   // Finishing closes what is idle, never what works; the job leaves the inbox and stays in the history, also when its own file is gone.
   const off = []; c.lead("s1", { session: "L", terminal: "T0" }); assert.throws(() => c.finish("s1", {}, (x) => off.push(x), (x) => (x === "T3" ? "working" : "idle")), /still at work/); assert.ok(!job().finished && !off.length);
   c.finish("s1", {}, (x) => off.push(x), (x) => (x === "T0" || x === "T3" ? "idle" : null)); assert.deepEqual([off.at(-1), off.length, off.includes("T2")], ["T0", 2, false]); assert.ok(job().finished); assert.equal(m.needs({ s1: load("s1") }).length, 0);
-  let past = load("history").jobs; assert.equal(past.length, 1); assert.equal(past[0].tasks, job().tasks.length); assert.equal(past[0].id, job().id); assert.equal(past[0].started, job().started);
+  let past = load("history").jobs; assert.equal(past.length, 1); assert.equal(past[0].tasks, job().tasks.length); assert.equal(past[0].id, job().id); assert.equal(past[0].started, job().started); assert.ok(past[0].waited > 0 && past[0].waited <= past[0].time, "the wait for approval was counted"); assert.ok(past[0].redone > 0);
   c.reopen("s1"); assert.ok(!job().finished); c.finish("s1", {}, () => {}, () => null); c.job("s1", { goal: "Next", folder: A, roles: {} }); c.log("s1"); past = load("history").jobs; assert.equal(past.length, 1, "one entry per job, none for one without tasks");
 } finally { mcp.kill(); await nap(100); fs.rmSync(home, { recursive: true, force: true }); }

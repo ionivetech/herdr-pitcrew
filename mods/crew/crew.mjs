@@ -5,7 +5,7 @@
 //   agents: job {goal, terminal} · plan {tasks} · task {id, ...} · step {id, kind, text} then step {id, out, ok}
 //           ask {from, text, options?} · reply {from, text} · lead {...} · report {result, ...}
 import fs from "fs"; import os from "os"; import path from "path"; import { execFileSync } from "child_process"; import { pathToFileURL } from "url";
-import { claudeModels, mask, stepLine, parse, prune, current, record, taskOf, unanswered } from "./model.js";
+import { claudeModels, clockWait, mask, masked, stepLine, parse, prune, current, record, taskOf, unanswered } from "./model.js";
 
 export const dir = () => path.join(process.env.HERDR_APP_HOME ?? path.join(os.homedir(), ".config/herdr-app"), "data", "crew");
 const fail = (m) => { throw new Error(m); };
@@ -28,6 +28,7 @@ export function update(space, change, keep = prune) {
     const text = fs.existsSync(file) ? fs.readFileSync(file, "utf8") : '{"v":1,"jobs":[]}';
     const state = parse(text) ?? fail(`${file} is not readable; nothing was changed`);
     const out = change(state, current(state));
+    if (space !== "history") clockWait(current(state), Date.now());
     state.jobs = keep(state.jobs, Date.now());
     fs.writeFileSync(`${file}.tmp`, JSON.stringify(state, null, 1)); fs.renameSync(`${file}.tmp`, file);
     return out;
@@ -211,7 +212,7 @@ export const commands = {
   closeQuestion(space, { id, text }) { update(space, (_s, j) => { const q = j?.questions.find((x) => x.id === id); if (q && !q.answer) Object.assign(q, { answer: line(mask(text), 4000), answered: Date.now() }); for (const m of unanswered(j)) m.settled = true; }); }, // that message was the answer
   job(space, { goal, terminal, folder, roles, atOnce }) {
     // Only the newest job keeps its steps and files; older ones keep the goal and the report.
-    update(space, (s) => { for (const j of s.jobs) for (const x of j.tasks ?? []) { delete x.steps; delete x.files; } s.jobs.push({ id: `j${Date.now()}`, goal: line(mask(goal), 8000), started: Date.now(), folder, roles, atOnce, lead: { terminal }, plan: null, tasks: [], questions: [] }); });
+    update(space, (s) => { for (const j of s.jobs) for (const x of j.tasks ?? []) { delete x.steps; delete x.files; } s.jobs.push({ id: `j${Date.now()}`, goal: line(mask(goal), 8000), started: Date.now(), folder, roles, atOnce, lead: { terminal }, waited: 0, plan: null, tasks: [], questions: [] }); });
   },
   // `add` keeps the tasks that already started, and replaces the ones still waiting.
   plan(space, { tasks, auto, add, later, name, title }) {
@@ -250,7 +251,7 @@ export const commands = {
   // Files of older jobs are dropped, so what the history already has of those is better than what is left.
   log(space) {
     const jobs = load(space)?.jobs ?? [];
-    update("history", (h) => { jobs.forEach((job, i) => { const at = h.jobs.findIndex((x) => x.id === job.id && x.space === space); if (!job.tasks?.length || (at >= 0 && i < jobs.length - 1)) return; const now = JSON.parse(JSON.stringify(record(job, space)), (k, v) => (typeof v === "string" && !["id", "space"].includes(k) ? mask(v) : v)); if (at >= 0) h.jobs[at] = now; else h.jobs.push(now); }); }, (list) => list.slice(-500));
+    update("history", (h) => { jobs.forEach((job, i) => { const at = h.jobs.findIndex((x) => x.id === job.id && x.space === space); if (!job.tasks?.length || (at >= 0 && i < jobs.length - 1)) return; const now = masked(record(job, space)); if (at >= 0) h.jobs[at] = now; else h.jobs.push(now); }); }, (list) => list.slice(-500));
   },
   // The lead has read these results.
   told(space, { ids }) { update(space, (_s, j) => { for (const id of ids) { const x = taskOf(need(j), id); if (x) x.told = true; } }); },

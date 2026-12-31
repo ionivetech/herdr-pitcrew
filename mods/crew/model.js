@@ -211,17 +211,27 @@ export function age(ms) {
 export const short = (n) => (n < 1000 ? String(n) : n < 1e6 ? `${Math.round(n / 1000)}k` : `${(n / 1e6).toFixed(1)}M`);
 export const cap = (s) => (s ? s[0].toUpperCase() + s.slice(1) : "");
 
+// How long a job stood still for the person: from the moment something waits for them until nothing does. Called on every change, so
+// two things waiting at once count once. After the last report nothing is being held up, so that wait counts only if the job goes on.
+export function clockWait(job, now) {
+  if (job?.waited == null) return; // a job from before this was kept
+  const waits = !job.finished && Boolean(job.report || planWaits(job) || openQuestions(job).length || openFindings(job).length);
+  if (waits) job.turn ??= job.report ? job.ended ?? now : now;
+  else if (job.turn) { if (!(job.finished && job.report)) job.waited += Math.max(0, now - job.turn); delete job.turn; }
+}
+export const masked = (r) => JSON.parse(JSON.stringify(r), (k, v) => (typeof v === "string" && !["id", "space"].includes(k) ? mask(v) : v));
+const redone = (x) => x.fixes > 0 || x.status === "failed";
 // A job in numbers and its reports, for the summary and the history. It outlives the job itself, which goes after two weeks.
 export function record(job, space) {
   const all = job.tasks ?? [], found = all.flatMap((x) => x.summary?.findings ?? []), use = {};
-  for (const [role, x] of [["lead", job.lead ?? {}], ...all.map((y) => [y.role, y])]) if (x.tokens || x.cached) { const k = `${role} ${x.ran ?? x.model ?? "?"}`, u = (use[k] ??= { role, model: x.ran ?? x.model ?? "?", tokens: 0, cached: 0 }); u.tokens += x.tokens ?? 0; u.cached += x.cached ?? 0; }
+  for (const [role, x] of [["lead", job.lead ?? {}], ...all.map((y) => [y.role, y])]) if (x.tokens || x.cached) { const k = `${role} ${x.ran ?? x.model ?? "?"}`, u = (use[k] ??= { role, model: x.ran ?? x.model ?? "?", tokens: 0, cached: 0, tasks: 0, redone: 0 }); u.tasks += role === "lead" ? 0 : 1; u.redone += redone(x) ? 1 : 0; u.tokens += x.tokens ?? 0; u.cached += x.cached ?? 0; }
   const said = [...(job.reports ?? []), ...(job.report ? [{ ...job.report, round: job.round ?? 1 }] : [])], rounds = [...new Set(all.map((x) => x.round ?? 1))].sort((x, y) => x - y);
   return { id: job.id, space, name: jobName(job).slice(0, 120), started: job.started, ended: job.finished ?? job.ended ?? null, finished: job.finished ?? null, repos: [...new Set(all.map((x) => x.repo).filter(Boolean))],
-    tasks: all.length, done: all.filter((x) => x.status === "done").length, worked: all.reduce((n, x) => n + (x.started && x.ended ? x.ended - x.started : 0), 0),
+    tasks: all.length, done: all.filter((x) => x.status === "done").length, redone: all.filter(redone).length, time: Math.max(0, (job.ended ?? job.finished ?? Date.now()) - job.started), waited: job.waited == null ? null : job.waited + (job.turn && !job.report ? Math.max(0, Date.now() - job.turn) : 0), worked: all.reduce((n, x) => n + (x.started && x.ended ? x.ended - x.started : 0), 0),
     files: new Set(all.flatMap((x) => (x.files ?? []).map((f) => `${x.root}/${f.path}`))).size, ...changes(job), found: found.length, serious: serious(found), fixed: all.reduce((n, x) => n + (x.decided?.fix?.length ?? 0), 0), asked: (job.questions ?? []).filter((q) => q.from === "lead").length,
     use: Object.values(use), rounds: rounds.map((n) => ({ name: roundName(job, n), tasks: all.filter((x) => (x.round ?? 1) === n).length, done: all.filter((x) => (x.round ?? 1) === n && x.status === "done").length, result: said.findLast((r) => r.round === n)?.result ?? all.filter((x) => (x.round ?? 1) === n).findLast((x) => x.role === "worker" && x.summary)?.summary.result ?? "" })), left: job.report?.left ?? "", later: job.later ?? [] };
 }
-export const spent = (list, by) => { const out = new Map(); for (const u of list.flatMap((r) => r.use)) { const x = out.get(u[by]) ?? { key: u[by], tokens: 0, cached: 0 }; x.tokens += u.tokens; x.cached += u.cached; out.set(u[by], x); } return [...out.values()].sort((a, b) => b.tokens - a.tokens); };
+export const spent = (list, by) => { const out = new Map(); for (const u of list.flatMap((r) => r.use)) { const x = out.get(u[by]) ?? { key: u[by], tokens: 0, cached: 0, tasks: 0, redone: 0 }; x.tasks += u.tasks; x.redone += u.redone; x.tokens += u.tokens; x.cached += u.cached; out.set(u[by], x); } return [...out.values()].sort((a, b) => b.tokens - a.tokens); };
 export const total = (list, key) => list.reduce((n, r) => n + (r[key] ?? 0), 0);
 // Tokens over time, each job on the day (or, over all time, the month) it ended. `days`: 7, 30 or 0 for everything.
 export function buckets(list, days, now) {
@@ -229,5 +239,12 @@ export function buckets(list, days, now) {
   return Array.from({ length: days || 12 }, (_, k) => { const i = (days || 12) - 1 - k, from = start(i), to = start(i - 1), mine = list.filter((r) => at(r) >= from && at(r) < to); return { at: +from, jobs: mine.length, tokens: spent(mine, "role").reduce((n, x) => n + x.tokens, 0) }; });
 }
 export const since = (days, now) => { const d = new Date(now); return days ? +new Date(d.getFullYear(), d.getMonth(), d.getDate() - days + 1) : 0; };
-export const span = (ms) => { const m = Math.max(1, Math.round(ms / 60000)); return m < 60 ? `${m}m` : `${Math.floor(m / 60)}h${m % 60 ? ` ${m % 60}m` : ""}`; };
+export const span = (ms) => { const m = ms > 0 ? Math.max(1, Math.round(ms / 60000)) : 0; return m < 60 ? `${m}m` : `${Math.floor(m / 60)}h${m % 60 ? ` ${m % 60}m` : ""}`; };
 export const day = (ms) => new Date(ms).toDateString().split(" ").slice(1, 3).reverse().map((x) => x.replace(/^0/, "")).join(" ");
+// The summary as Markdown, to paste into a ticket or a pull request.
+export function reportText(job) {
+  const r = masked(job), use = spent([r], "model"), left = [r.left, ...r.later].filter(Boolean), list = (title, rows) => (rows.length ? `\n## ${title}\n${rows.join("\n")}\n` : ""), flat = (s) => String(s).replace(/\s*\n\s*/g, " ").trim();
+  return `# ${flat(r.name)}\n\n${[`- Tasks: ${r.done} of ${r.tasks} done${r.redone ? `, ${r.redone} redone` : ""}`, r.repos.length ? `- Repos: ${r.repos.join(", ")}` : "", `- Changes: ${plural(r.files, "file")}, +${r.add} −${r.del} lines`, `- Time: ${span(r.time)}${r.waited ? `, ${span(r.waited)} of it waiting for a person` : ""}`,
+    `- Review: ${r.found ? `${plural(r.found, "problem")} found, ${r.serious} serious, ${r.fixed} sent to be fixed` : "no problems noted"}`, `- AI used: ${short(use.reduce((n, x) => n + x.tokens, 0))} new tokens${use.length ? ` (${use.map((x) => `${x.key === "?" ? "unknown model" : modelName(x.key)} ${short(x.tokens)}`).join(", ")})` : ""}`].filter(Boolean).join("\n")}\n`
+    + list("What was done", r.rounds.map((x) => `- **${flat(x.name)}**${x.done < x.tasks ? ` (${x.done} of ${x.tasks} tasks)` : ""}${x.result ? `: ${flat(x.result)}` : ""}`)) + list("Still to do", left.map((x) => `- ${flat(x)}`));
+}
