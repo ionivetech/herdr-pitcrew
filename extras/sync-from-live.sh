@@ -11,5 +11,5 @@ for m in requests ai-usage api-docs code-editor devicons devtools git-panel note
   rsync -a --delete --exclude '*.d.ts' --exclude jsconfig.json --exclude .DS_Store "$SRC/mods/$m/" "$here/mods/$m/"
 done
 # blocks whose id starts with "my-" are personal: they stay out of the shared layout
-node -e 'const fs=require("fs"),trim=(n)=>(n.children&&(n.children=n.children.filter((c)=>!/^my-/.test(c.id??"")).map(trim)),n);fs.writeFileSync(process.argv[2],JSON.stringify(trim(JSON.parse(fs.readFileSync(process.argv[1],"utf8"))),null,2))' "$SRC/layouts/main-graph.json" "$here/layouts/sidekick.json"
+node -e 'const fs=require("fs"),trim=(n)=>(n.children&&(n.children=n.children.filter((c)=>!/^my-/.test(c.id??"")).map(trim)),n);fs.writeFileSync(process.argv[2],JSON.stringify(trim(JSON.parse(fs.readFileSync(process.argv[1],"utf8"))),null,2))' "$SRC/layouts/main-graph.json" "$here/layouts/pitcrew.json"
 echo "synced; review with: git status"

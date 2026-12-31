@@ -167,7 +167,7 @@ export function repos(job) {
 }
 export function clock(ms) { const d = new Date(ms), p = (n) => String(n).padStart(2, "0"); return `${p(d.getHours())}:${p(d.getMinutes())}`; }
 export const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
-// Command output can carry secrets and personal data; they are masked before anything is saved. Same rules as Sidekick's.
+// Command output can carry secrets and personal data; they are masked before anything is saved. Same rules as Pitcrew's.
 export function mask(text) {
   return String(text ?? "")
     .replace(/-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?(-----END [A-Z ]*PRIVATE KEY-----|$)/g, "[private key masked]")

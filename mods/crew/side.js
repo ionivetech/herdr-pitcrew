@@ -35,7 +35,7 @@ export class Side {
     });
   }
 
-  // For Sidekick's top bar: which spaces wait for an answer, and a colour for each new space. Written only when it changed.
+  // For Pitcrew's top bar: which spaces wait for an answer, and a colour for each new space. Written only when it changed.
   publish() {
     const all = spaces(), waiting = {}, colors = { ...(shared("space.colors") ?? {}) };
     all.forEach((s, i) => { const job = this.store.job(s.id); if (!job?.finished && (planWaits(job) || openQuestions(job).length || openFindings(job).length)) waiting[s.id] = true; colors[s.id] ??= TOKENS[i % TOKENS.length]; });

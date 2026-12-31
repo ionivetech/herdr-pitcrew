@@ -246,7 +246,7 @@ function portable(r) {
   return { ...Object.fromEntries(TEXT.map((k) => [k, c[k]])), desc: c.desc, noBody: !!c.noBody,
     auth: { type: c.auth.type, token: c.auth.token, user: c.auth.user, pass: c.auth.pass }, settings: { timeout: c.settings.timeout, follow: c.settings.follow } };
 }
-export const exportCollection = (list) => JSON.stringify({ sidekick: "api-collection", version: 1, requests: list.map((r) => portable(newRequest(r))) }, null, 2) + "\n";
+export const exportCollection = (list) => JSON.stringify({ pitcrew: "api-collection", version: 1, requests: list.map((r) => portable(newRequest(r))) }, null, 2) + "\n";
 
 // A secret dropped on this computer exports as {{NAME}} like a typed one, so it is still the same request.
 // Only user:password@ leaves no trace on disk.

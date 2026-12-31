@@ -61,7 +61,7 @@ const STEPS = 80, FILES = 200, TALK = 60;
 const talk = (j, from, to, text, at = Date.now()) => { (j.talk ??= []).push({ at, from, to, text: line(mask(text), 4000) }); j.talk = j.talk.slice(-TALK); };
 export const gitLine = (folder, ...a) => { try { return execFileSync("git", ["rev-parse", ...a], { cwd: folder, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim() || null; } catch { return null; } };
 
-// File names that hold secrets by convention (Sidekick's list): they are never copied into git's store, only counted.
+// File names that hold secrets by convention (Pitcrew's list): they are never copied into git's store, only counted.
 const SECRET = [/^\.env(\.(?!(example|sample|template|dist)$).+)?$/, /^\.(envrc|dev\.vars|npmrc|netrc|pgpass|secrets)$/, /^id_(rsa|dsa|ecdsa|ed25519)(?!.*\.pub$)/, /\.(pem|key|p12|pfx|p8|jks|keystore|tfvars|tfvars\.json)$/, /^kubeconfig(\..+)?$/,
   /^(secrets?|credentials?|passwords?|client_secret[\w.-]*)(\.(json|ya?ml|toml|ini|env|txt|csv|properties|xml|conf|cfg))?$/, /service[-_]?account[\w.-]*\.json$/, /^token(\.(json|txt))?$/];
 const isSecret = (p) => SECRET.some((re) => re.test(path.basename(p).toLowerCase()));

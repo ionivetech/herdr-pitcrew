@@ -1,8 +1,8 @@
-# Sidekick
+# Pitcrew
 
 An agent harness in one window. You describe a job once: a lead plans it, workers build it side by side, a reviewer looks for bugs and security problems, and an inbox on the left brings you only the questions that are yours to answer. Herdr's terminals stay in the middle. A rounded right panel holds six tools, one at a time: Crew with the plan, the questions, the review and a history of every job with its AI usage; Git with a history graph, word-level diffs, compare against any branch and a review of what an agent changed; an Explorer with project search and an editor; a Dev panel that runs the project's tasks, lists ports and shows type and lint errors; checklist Notes you can send to a running agent; and a reader for the OpenAPI file, with an HTTP client. Any of them opens full size as a tab. A quick-open box, a space switcher and a status-bar chip for the Claude and Codex limits complete it. It follows your Herdr theme and works on macOS, Linux and Windows (Crew is written for macOS and Linux).
 
-![Sidekick](preview.png)
+![Pitcrew](preview.png)
 
 ## What you see
 
@@ -87,7 +87,7 @@ An agent harness in one window. You describe a job once: a lead plans it, worker
 
 ## Built from
 
-- **Layout** `layouts/sidekick.json`, cloned from `main`. Tree:
+- **Layout** `layouts/pitcrew.json`, cloned from `main`. Tree:
   - `root` (column, canvas; `titlebar: none`; traffic lights [12, 16]; `link_handlers: ["code-editor"]`)
     - `window-body` (row, 1 px border divider)
       - `sidebar` (column 312 px, min 44, max 480, chrome)

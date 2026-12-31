@@ -1,24 +1,24 @@
-# Herdr Sidekick
+# Herdr Pitcrew
 
 ## Hand the job to a crew. Keep the decisions.
 
 Describe what you want once. A **lead** plans it, **workers** build it side by side, a **reviewer** looks for bugs and security problems, and you get one inbox with only the questions that are yours to answer. When it is done, you read the diff, fix a line and commit in the same window.
 
-Sidekick is one [Herdr](https://herdr.dev) layout with fourteen small mods: an agent harness on the left and right, your terminals in the middle.
+Pitcrew is one [Herdr](https://herdr.dev) layout with fourteen small mods: an agent harness on the left and right, your terminals in the middle.
 
-![Sidekick: the inbox and every space on the left, a lead and its worker in the middle, and the question that waits for you on the right](preview.png)
+![Pitcrew: the inbox and every space on the left, a lead and its worker in the middle, and the question that waits for you on the right](preview.png)
 
 *Every picture is the real app in a demo workspace. Projects, people, agents and figures are made up.*
 
 **Add it from Herdr.** Tell your agent:
 
 ```text
-Read ~/.config/herdr-app/AGENTS.md, then add this layout: herdr.dev/layouts/ionivetech/herdr-sidekick
+Read ~/.config/herdr-app/AGENTS.md, then add this layout: herdr.dev/layouts/ionivetech/herdr-pitcrew
 ```
 
-[Why Sidekick](#why-sidekick) · [How a job runs](#how-a-job-runs) · [Everything in it](#everything-in-it) · [Install](#install) · [Shortcuts](#shortcuts) · [Privacy and safety](#privacy-and-safety) · [Known limits](#known-limits)
+[Why Pitcrew](#why-pitcrew) · [How a job runs](#how-a-job-runs) · [Everything in it](#everything-in-it) · [Install](#install) · [Shortcuts](#shortcuts) · [Privacy and safety](#privacy-and-safety) · [Known limits](#known-limits)
 
-## Why Sidekick
+## Why Pitcrew
 
 - **You talk to one agent, not six.** Workers ask the lead. The lead answers only with what your goal, your plan or the code already says, and names the source. Everything else comes to you.
 - **Nothing starts without you.** You see the plan first: who does what, with which model, what runs together. Approve it, or ask for changes. It waits as long as you like.
@@ -189,29 +189,31 @@ It sends with `curl` (5 MB, http and https only). Secrets typed as plain text an
 
 ## Install
 
-Sidekick runs on **macOS, Linux and Windows** (native, or Herdr's WSL mode).
+Pitcrew runs on **macOS, Linux and Windows** (native, or Herdr's WSL mode).
 
-**From the Herdr gallery.** Tell the agent in Herdr: *"Read ~/.config/herdr-app/AGENTS.md, then add this layout: herdr.dev/layouts/ionivetech/herdr-sidekick"*. It copies the mods and the layout without overwriting yours, and asks before taking a key you already use. On Windows and Linux, have it use `extras/keys-windows-linux.json` for the shortcuts; `keys.json` holds the macOS ones.
+**From the Herdr gallery.** Tell the agent in Herdr: *"Read ~/.config/herdr-app/AGENTS.md, then add this layout: herdr.dev/layouts/ionivetech/herdr-pitcrew"*. It copies the mods and the layout without overwriting yours, and asks before taking a key you already use. On Windows and Linux, have it use `extras/keys-windows-linux.json` for the shortcuts; `keys.json` holds the macOS ones.
 
 **By hand on macOS or Linux:**
 
 ```sh
-git clone https://github.com/ionivetech/herdr-sidekick && cd herdr-sidekick
+git clone https://github.com/ionivetech/herdr-pitcrew && cd herdr-pitcrew
 ./install.sh
 ```
 
 **By hand on Windows** (PowerShell):
 
 ```powershell
-git clone https://github.com/ionivetech/herdr-sidekick; cd herdr-sidekick
+git clone https://github.com/ionivetech/herdr-pitcrew; cd herdr-pitcrew
 powershell -ExecutionPolicy Bypass -File .\install.ps1
 ```
 
-Then open Herdr's **Settings** and choose the layout **sidekick**.
+Then open Herdr's **Settings** and choose the layout **pitcrew**.
 
-Both scripts copy `mods/` and `layouts/` into your Herdr folder (`~/.config/herdr-app`; set `HERDR_APP_HOME` to change it) and add the shortcuts for your system to `keys.json`. Anything they would replace is first moved to a `.backup-sidekick-<time>` folder there; nothing is deleted. A key you already use stays yours, and the script tells you which ones it left.
+Both scripts copy `mods/` and `layouts/` into your Herdr folder (`~/.config/herdr-app`; set `HERDR_APP_HOME` to change it) and add the shortcuts for your system to `keys.json`. Anything they would replace is first moved to a `.backup-pitcrew-<time>` folder there; nothing is deleted. A key you already use stays yours, and the script tells you which ones it left.
 
 **Claude limits in the status bar** (optional): add the three lines from `extras/claude-statusline-snippet.sh` to your Claude Code statusline script. Codex limits need no setup.
+
+**Coming from Herdr Sidekick?** Pitcrew is its new name. Install it the same way, then choose the layout **pitcrew** once. Your jobs, notes and shortcuts stay. The old `layouts/sidekick.json` can go.
 
 **Uninstall:** switch back to another layout and delete the mods listed under [Files](#files). Your old copies are in the backup folder.
 
@@ -287,7 +289,7 @@ Hints inside the panels read your `keys.json`, so they show your own keys if you
 <summary>What is in the repository, and notes for maintainers</summary>
 
 ```
-layouts/sidekick.json   the layout
+layouts/pitcrew.json   the layout
 mods/
   tabs-graph     top bar: space button, tabs, panel switch
   projects       space switcher

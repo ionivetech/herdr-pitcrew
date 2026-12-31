@@ -4,7 +4,7 @@ import { div, svg } from "gpui-kit";
 import { h_flex } from "gpui-base";
 
 export const ico = (name, size = 14) => svg(`mods/crew/icons/${name}.svg`).size(size).flex_none();
-export const FILL = ["#22a99a", "#e3814f", "#5b8def", "#8b7cf6", "#3fae6a", "#d9649a"]; // the same as Sidekick's top bar
+export const FILL = ["#22a99a", "#e3814f", "#5b8def", "#8b7cf6", "#3fae6a", "#d9649a"]; // the same as Pitcrew's top bar
 export const TOKENS = ["ansi6", "ansi3", "ansi4", "ansi5", "ansi2", "ansi1"]; // Herdr's names for the same hues, set in the space menu
 export function spaceFill(id, index, colors) {
   const at = TOKENS.indexOf(colors?.[id]);

@@ -47,7 +47,7 @@ export class Store {
 }
 
 export const liveStatus = (address) => (address ? terminals().find((x) => x.address === address && x.state === "live")?.status ?? null : null);
-// The space, its lead's tab and the Crew panel. Sidekick restores a space's own panel right after a switch, so Crew opens a beat later.
+// The space, its lead's tab and the Crew panel. Pitcrew restores a space's own panel right after a switch, so Crew opens a beat later.
 export function openLead(cx, space, job, focus) {
   const pane = panes().find((p) => p.terminal && p.terminal === job?.lead?.terminal);
   run("space.select", { id: space });

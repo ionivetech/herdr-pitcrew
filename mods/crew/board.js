@@ -6,7 +6,7 @@ import { panes, run, settings, shared, spaces, theme, window } from "herdr";
 import { AT_ONCE, KINDS, ROLE_INFO, activity, age, chapterTitle, chapters, changes, clock, counts, decisions, firstLine, foundLine, gist, jobName, lasting, leadQuestions, modelName, nextName, nowTasks, openFindings, opening, openQuestions, plain, planWaits, plural, readable, record, short, stepLine, taskOf, repos, reviewers, roundName, roundShort, stages, taskState, toAccept, tokens, waitsFor } from "./model.js";
 import { icon } from "./resolve.js";
 import { Composer, bindEnter } from "./compose.js";
-import { addNote, draftCommit, endReview, openDiff, openReview, reviewedRoots } from "./sidekick.js";
+import { addNote, draftCommit, endReview, openDiff, openReview, reviewedRoots } from "./doors.js";
 import { Store, liveStatus, openRoles, peek, resume, startLead } from "./store.js";
 import { history, summary } from "./history.js";
 import { LABEL, button, card, clip, diffstat, facts, glyph, ico, legible, segments, tone } from "./ui.js";
@@ -31,7 +31,7 @@ export class Board {
     pad(`goal ${id}`, "What should the lead do? You can also name a plan file.", (cx, text) => this.start(cx, id, text), [6, 16]);
     pad(`say ${id}`, "Tell the lead…", (cx, text) => this.store.act(cx, "say", "say", id, { to: "lead", text, about: this.view ?? undefined }), [1, 10]);
     for (const q of openQuestions(this.job)) pad(q.id, "Or write your own answer…", (cx, text) => this.answer(cx, id, q.id, text), [1, 10]);
-    // Everything accepted (or reverted) in Sidekick's review: nothing is left to accept here either.
+    // Everything accepted (or reverted) in Pitcrew's review: nothing is left to accept here either.
     const job = this.job, done = job && reviewedRoots(job), ids = done?.length ? toAccept(job).filter((x) => done.includes(x.root)).map((x) => x.id) : [];
     if (ids.length && !this.store.busy.has("accept")) cx.spawn(async (cx) => { await this.store.act(cx, "accept", "accept", id, { ids, on: true }); });
     const f = shared("crew.focus");
@@ -226,7 +226,7 @@ export class Board {
   rich(key, text) { return TextView.markdown(`md-${key}`, readable(text)).raw_html(false).selectable(true); }
   more(t, key, all) { return h_flex().child(div().id(`${key}-more`).cursor_pointer().text_size(12).line_height("17px").text_color(t.accent).on_click((_e, cx) => { cx.stop_propagation(); this.flip(key)(cx); }).child(all ? "Show less" : "Show more")); }
   fact(t, label, text) { return h_flex().gap(10).items_start().text_size(12.5).line_height("18px").child(div().w(56).flex_none().text_color(t.dim).child(label)).child(div().flex_1().min_w(0).child(this.prose(t, `fact-${label}-${this.view ?? "job"}`, text, this.view ? 240 : 130))); }
-  // What is still open can go to Sidekick's Notes, so it is not lost with the job.
+  // What is still open can go to Pitcrew's Notes, so it is not lost with the job.
   left(t, id, text) { const space = this.space; return h_flex().gap(4).items_start().child(div().flex_1().min_w(0).child(this.fact(t, "Left", text))).child(div().flex_none().mt(-5).child(button(t, id, null, () => addNote(space, text), { kind: "ghost", icon: "note", tip: "Add to Notes" }))); }
 
   // One line of the timeline per task: what it is, what it is doing or did. `last` ends the hairline.
@@ -244,7 +244,7 @@ export class Board {
       .when(Boolean(side), (el) => el.child(div().flex_none().text_size(12).line_height("19px").text_color(side === "To check" ? t.accent : t.dim).child(side)));
   }
 
-  // `on` false takes it back. Once a repo has nothing left to accept, Sidekick's review of it ends too.
+  // `on` false takes it back. Once a repo has nothing left to accept, Pitcrew's review of it ends too.
   async accept(cx, job, ids, on = true) {
     if (!(await this.store.act(cx, "accept", "accept", this.space, { ids, on })) || !on) return;
     const now = this.job;
@@ -270,7 +270,7 @@ export class Board {
         .when(repos(job).length > 0, (el) => el.child(found.length ? fold("review", "Review", found.some((x) => x.summary.findings?.length) ? foundLine(found.flatMap((x) => x.summary.findings ?? [])) : "No problems found", () => v_flex().gap(6).children(found.map((x) => h_flex().child(button(t, `open-${x.id}`, clip(x.title, 48), (cx) => this.show(cx, x.id), { icon: "reviewer" }))))) : div().py(8).border_t(1).border_color(t.foreground + "14").child(this.guard(t, null, "Nobody reviewed this part", "Ask for a review")))));
   }
 
-  // The same rows as Sidekick's Git panel: file icon, name, folder, and the letter git uses. A click opens its diff.
+  // The same rows as Pitcrew's Git panel: file icon, name, folder, and the letter git uses. A click opens its diff.
   files(t, x) {
     return v_flex().mx(-7).children((x.files ?? []).map((f, i) => { const at = f.path.lastIndexOf("/") + 1, color = f.st === "A" ? t.ansi2 : f.st === "D" ? t.ansi1 : t.ansi3;
       return h_flex().id(`file-${x.id}-${i}`).h(28).px(7).gap(8).items_center().rounded(6).cursor_pointer().hover((s) => s.bg(t.hover)).tooltip(`${f.path}\nClick to see the diff`).on_click(() => openDiff(x, f))

@@ -48,6 +48,6 @@ const docs = app("space.new", { name: "docs-site", folder: repo("docs-site"), fo
 // Spaces listed here get the pretend lead. Any other starts a real Claude Code, signed in as in CREW_AGENT_HOME.
 fs.writeFileSync(path.join(data, "demo.json"), JSON.stringify({ argv: ["node", path.join(here, "agent.mjs")], spaces: [...fs.readdirSync(data).filter((f) => /^sp\w+\.json$/.test(f)).map((f) => f.slice(0, -5)), docs.space], home: process.env.CREW_AGENT_HOME }));
 app("space.select", { id: first });
-await new Promise((r) => setTimeout(r, 1800)); // Sidekick first restores the space's own panel
+await new Promise((r) => setTimeout(r, 1800)); // Pitcrew first restores the space's own panel
 app("layout.select", { stack: "panel-body", child: "crew" }); app("layout.show", { id: "panel" });
 console.log("Demo ready.");

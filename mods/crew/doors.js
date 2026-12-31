@@ -1,4 +1,4 @@
-// Doors into Sidekick: its diff tab, its review (accept or revert each change), its editor, its Git panel and its Notes.
+// Doors into Pitcrew: its diff tab, its review (accept or revert each change), its editor, its Git panel and its Notes.
 import { exec, notify, panes, run, setShared, shared, spaces } from "herdr";
 
 const base = (p) => p.slice(p.lastIndexOf("/") + 1);
@@ -10,7 +10,7 @@ export function openDiff(task, file) {
   const id = shared("git-panel.diffs")?.[[spec.kind, spec.ref, spec.path].join("|")];
   if (live(id, "git-panel")) run("tab.select", { id }); else run("tab.new", { name: spec.title, mod: "git-panel", props: { diff: spec } });
 }
-// Sidekick's review of everything a job changed in one repo, counted from before its first task there.
+// Pitcrew's review of everything a job changed in one repo, counted from before its first task there.
 export async function openReview(job, root) {
   const all = shared("git-panel.review") ?? {}, old = all[root], first = job.tasks.filter((x) => x.root === root && x.role === "worker" && x.base).sort((a, b) => a.started - b.started)[0];
   if (!first) return;
@@ -23,7 +23,7 @@ export async function openReview(job, root) {
   const name = `Review · ${base(root)}`, tab = spaces().flatMap((s) => s.tabs ?? []).find((x) => x.name === name && live(x.id, "git-panel"));
   if (tab) run("tab.select", { id: tab.id }); else run("tab.new", { name, mod: "git-panel", props: { review: { root } } });
 }
-// Accepting is one decision with two doors. Repos whose review ended in Sidekick; and the other way, a review that is no longer needed.
+// Accepting is one decision with two doors. Repos whose review ended in Pitcrew; and the other way, a review that is no longer needed.
 export const reviewedRoots = (job) => Object.entries(shared("git-panel.review") ?? {}).filter(([, v]) => v.crew === job?.id && v.done).map(([root]) => root);
 export function endReview(job, root) { const all = shared("git-panel.review") ?? {}, old = all[root]; if (old?.crew === job.id && !old.done) setShared("git-panel.review", { ...all, [root]: { ...old, done: true } }); }
 // Fills the Git panel's empty commit box for one repo; the person still looks, stages and commits there. That panel follows the

@@ -3,7 +3,7 @@ import { div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { notify } from "herdr";
 import { ROLE_INFO, buckets, day, modelName, plural, readable, reportText, short, since, span, spent, total } from "./model.js";
-import { addNote } from "./sidekick.js";
+import { addNote } from "./doors.js";
 import { button, clip, ico } from "./ui.js";
 
 const words = (t, text, size = 12.5) => div().whitespace_normal().text_size(size).line_height("18px").text_color(t.dim).child(text);
