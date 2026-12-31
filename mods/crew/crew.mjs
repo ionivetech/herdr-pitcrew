@@ -1,11 +1,11 @@
 #!/usr/bin/env node
 // The one writer of a space's crew file. The panel calls it for the person, agents call it for themselves.
 //   crew.mjs <command> <space> '<json>'
-//   person: answer {id, text} · say {to, text} · approve {} · accept {ids, on} · files {id}
+//   person: answer {id, text} · say {to, text} · approve {} · next {all, closed} · review {} · accept {ids, on} · files {id}
 //   agents: job {goal, terminal} · plan {tasks} · task {id, ...} · step {id, kind, text} then step {id, out, ok}
 //           ask {from, text, options?} · reply {from, text} · lead {...} · report {result, ...}
 import fs from "fs"; import os from "os"; import path from "path"; import { execFileSync } from "child_process"; import { pathToFileURL } from "url";
-import { claudeModels, langOf, mask, stepLine, parse, prune, current, taskOf } from "./model.js";
+import { claudeModels, mask, stepLine, parse, prune, current, taskOf } from "./model.js";
 
 export const dir = () => path.join(process.env.HERDR_APP_HOME ?? path.join(os.homedir(), ".config/herdr-app"), "data", "crew");
 const fail = (m) => { throw new Error(m); };
@@ -41,12 +41,12 @@ const read = (space) => update(space, (_s, job) => structuredClone(job) ?? fail(
 const need = (job) => job ?? fail("no job in this space");
 const line = (s, n = 600) => String(s ?? "").trim().slice(0, n);
 
-// Messages the panel writes for the person, in the language they gave the job in.
+// What the panel's buttons say to an agent. English whatever the person writes in: the lead's instructions say to keep to theirs.
 const WORDS = {
-  en: { approve: "Plan approved. Start the work.", answer: (q, a) => `Answer to "${q}": ${a}` },
-  id: { approve: "Rencana disetujui. Silakan mulai.", answer: (q, a) => `Jawaban untuk "${q}": ${a}` },
+  approve: "Plan approved. Start the work.", answer: (q, a) => `Answer to "${q}": ${a}`,
+  next: (part, all) => `Go on with ${all ? "everything that is left in the plan, round by round, starting with" : "the next part only"}: ${part}. Changes the crew made before may still be uncommitted; that is expected, build on them.`,
+  review: "Please add a reviewer to check this change, including its security.",
 };
-const words = (job) => WORDS[job.lang] ?? WORDS.en;
 const STEPS = 80, FILES = 200, TALK = 60;
 const talk = (j, from, to, text, at = Date.now()) => { (j.talk ??= []).push({ at, from, to, text: line(mask(text), 4000) }); j.talk = j.talk.slice(-TALK); };
 export const gitLine = (folder, ...a) => { try { return execFileSync("git", ["rev-parse", ...a], { cwd: folder, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim() || null; } catch { return null; } };
@@ -86,28 +86,57 @@ const facts = (x, last = false) => {
 
 export const commands = {
   // The message goes first: a question only counts as answered once its agent has the answer.
-  answer(space, { id, text, by }, deliver = send) {
+  answer(space, { id, text, by, basis }, deliver = send) {
     const job = read(space), q = job.questions.find((x) => x.id === id) ?? fail("no such question"), say = line(text, 40000) || fail("empty answer");
     if (q.answer) fail("already answered");
     const at = Date.now(); // before the agent acts on it
     const there = listens(job, q.from);
-    if (!there) deliver(taskOf(job, q.from)?.terminal ?? job.lead.terminal, words(job).answer(line(q.text, 120), say));
-    update(space, (_s, j) => { Object.assign(j.questions.find((x) => x.id === id), { answer: line(mask(say), 4000), answered: at, ...(by ? { by } : {}), ...(there ? { raw: say } : {}) }); });
+    if (!there) deliver(taskOf(job, q.from)?.terminal ?? job.lead.terminal, WORDS.answer(line(q.text, 120), say));
+    update(space, (_s, j) => { Object.assign(j.questions.find((x) => x.id === id), { answer: line(mask(say), 4000), answered: at, ...(by ? { by, basis } : {}), ...(there ? { raw: say } : {}) }); });
   },
   // `about`: the task on screen, so "fix this" means something to the lead.
   say(space, { to, text, about }, deliver = send) {
-    const job = read(space), lang = langOf(text ?? ""), at = Date.now();
+    const job = read(space), at = Date.now();
     const x = taskOf(job, about), say = (x ? `[${x.id} · ${x.title}] ` : "") + (line(text, 40000) || fail("empty message")), there = listens(job, to);
     if (!there) deliver((to === "lead" ? job.lead : taskOf(job, to))?.terminal ?? fail("that agent is not running"), say);
-    update(space, (_s, j) => { talk(j, "you", to, text, at); if (x) j.talk.at(-1).about = x.id; if (there) j.talk.at(-1).unread = say; if (lang) j.lang = lang; });
+    update(space, (_s, j) => { talk(j, "you", to, text, at); if (x) j.talk.at(-1).about = x.id; if (there) j.talk.at(-1).unread = say; });
+  },
+  // The lead settles what the person wrote: `reply` tells them what happens with it, `text` goes to the tasks it concerns. A running
+  // agent gets it now, one that has not started finds it in its brief.
+  tell(space, { reply, tasks = [], text }, deliver = send) {
+    const job = read(space), say = line(text, 6000), to = tasks.map((id) => taskOf(job, id) ?? fail(`no such task: ${id}`)), over = to.find((x) => !["working", "queued"].includes(x.status));
+    if (over) fail(`${over.id} is finished: use "fix" for it`);
+    if (to.length && !say) fail("say what to pass on");
+    const there = new Set(to.filter((x) => x.status === "working" && listens(job, x.id)).map((x) => x.id));
+    for (const x of to) if (x.status === "working" && !there.has(x.id)) deliver(x.terminal ?? fail(`${x.id} is still starting: try again`), say);
+    update(space, (_s, j) => {
+      for (const m of j.talk ?? []) if (m.from === "you" && m.to === "lead" && !m.unread && !m.reply && !m.settled) Object.assign(m, { reply: line(mask(reply), 1000), passed: tasks });
+      for (const x of to) {
+        const y = taskOf(j, x.id);
+        if (x.status === "queued") y.brief = `${y.brief ?? ""}\n\nAlso, from the person: ${say}`;
+        talk(j, "lead", x.id, say); if (there.has(x.id)) j.talk.at(-1).unread = say;
+      }
+    });
   },
   // `all`: later rounds start without asking. `ask` below takes that back.
   approve(space, { all } = {}, deliver = send) {
     const job = read(space);
     if (job.plan !== "proposed") fail("no plan is waiting");
-    if (!listens(job, "lead")) deliver(job.lead.terminal, words(job).approve + (job.lead.session ? ' Call the crew tool "wait".' : ""));
+    if (!listens(job, "lead")) deliver(job.lead.terminal, WORDS.approve + (job.lead.session ? ' Call the crew tool "wait".' : ""));
     update(space, (_s, j) => { j.plan = "approved"; j.approved = Date.now(); if (all) j.auto = true; });
   },
+  // The job was reported, and its plan goes on: the same lead takes the next part. `closed`: its session is not open, so launch.mjs hands the words over.
+  next(space, { all, closed } = {}, deliver = send) {
+    const job = read(space), part = job.later?.[0];
+    if (!job.report || !part) fail("nothing is left to go on with");
+    const text = WORDS.next(part, all);
+    if (!closed) deliver(job.lead.terminal, text);
+    update(space, (_s, j) => {
+      (j.reports ??= []).push({ ...j.report, at: j.ended, round: j.round ?? 1 }); delete j.report; delete j.ended;
+      if (all) j.auto = true; Object.assign(j.lead, { now: "Planning what comes next" }, closed ? { pending: text } : {});
+    });
+  },
+  review(space, _a, deliver = send) { commands.say(space, { to: "lead", text: WORDS.review }, deliver); },
   auto(space, { on }) { update(space, (_s, j) => { need(j).auto = Boolean(on); }); },
   accept(space, { ids, on }) { update(space, (_s, j) => { for (const id of ids) (taskOf(need(j), id) ?? fail("no such task")).accepted = on ? Date.now() : null; }); },
   files(space, { id }) {
@@ -138,14 +167,15 @@ export const commands = {
   },
   // The answer as you wrote it goes to the agent once; the file keeps a masked copy.
   takeAnswer(space, { id }) { return update(space, (_s, j) => { const q = j?.questions.find((x) => x.id === id), text = q?.raw ?? q?.answer ?? null; if (q) delete q.raw; return text; }); },
-  closeQuestion(space, { id, text }) { update(space, (_s, j) => { const q = j?.questions.find((x) => x.id === id); if (q && !q.answer) Object.assign(q, { answer: line(mask(text), 4000), answered: Date.now() }); }); },
+  closeQuestion(space, { id, text }) { update(space, (_s, j) => { const q = j?.questions.find((x) => x.id === id); if (q && !q.answer) Object.assign(q, { answer: line(mask(text), 4000), answered: Date.now() }); for (const m of j?.talk ?? []) if (m.from === "you" && !m.unread && !m.reply) m.settled = true; }); }, // that message was the answer
   job(space, { goal, terminal, folder, roles, atOnce }) {
     // Only the newest job keeps its steps and files; older ones keep the goal and the report.
-    update(space, (s) => { for (const j of s.jobs) for (const x of j.tasks ?? []) { delete x.steps; delete x.files; } s.jobs.push({ id: `j${Date.now()}`, goal: line(mask(goal), 8000), lang: langOf(goal ?? "") ?? "en", started: Date.now(), folder, roles, atOnce, lead: { terminal }, plan: null, tasks: [], questions: [] }); });
+    update(space, (s) => { for (const j of s.jobs) for (const x of j.tasks ?? []) { delete x.steps; delete x.files; } s.jobs.push({ id: `j${Date.now()}`, goal: line(mask(goal), 8000), started: Date.now(), folder, roles, atOnce, lead: { terminal }, plan: null, tasks: [], questions: [] }); });
   },
   // `add` keeps the tasks that already started, and replaces the ones still waiting.
-  plan(space, { tasks, auto, add, later }) {
+  plan(space, { tasks, auto, add, later, name, title }) {
     update(space, (_s, j) => { if (add && need(j).tasks.some((x) => x.status !== "queued" && (x.round ?? 1) === (j.round ?? 1))) j.round = (j.round ?? 1) + 1;
+      if (title) j.title = line(mask(title), 90); if (name) (j.names ??= {})[j.round ?? 1] = line(mask(name), 60);
       j.later = (later ?? []).slice(0, 40).map((s) => line(mask(s), 160)); need(j).tasks = (add ? j.tasks.filter((x) => x.status !== "queued") : []).concat(tasks.map((x, i) => ({ id: `t${i + 1}`, status: "queued", ...x, round: j.round ?? 1 }))); delete j.report; delete j.ended; j.plan = auto ? "approved" : "proposed"; j.planned = Date.now(); });
   },
   task(space, { id, ...set }) {
@@ -189,7 +219,8 @@ export const commands = {
   },
   reply(space, { from, text }) { update(space, (_s, j) => talk(need(j), from, "you", text)); },
   lead(space, { step, ...set }) { update(space, (_s, j) => { Object.assign(need(j).lead, set, step ? { now: line(mask(stepLine(step, true)), 160) } : {}); }); },
-  report(space, set) { update(space, (_s, j) => { need(j).report = set; j.ended = Date.now(); delete j.lead.now; delete j.waits; }); },
+  // `next`: what the plan still has after this, for the button that goes on with it.
+  report(space, { next, ...set }) { update(space, (_s, j) => { need(j).report = set; if (next) j.later = next.slice(0, 40).map((s) => line(mask(s), 160)); j.ended = Date.now(); delete j.lead.now; delete j.waits; }); },
 };
 
 if (import.meta.url === pathToFileURL(fs.realpathSync(process.argv[1] ?? "/")).href) {

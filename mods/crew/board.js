@@ -3,7 +3,7 @@
 import { div, image } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { run, settings, shared, spaces, theme, window } from "herdr";
-import { KINDS, ROLE_INFO, activity, age, changes, clock, counts, firstLine, leadQuestions, modelName, nowTasks, openQuestions, planWaits, plural, short, stepLine, taskOf, repos, taskState, toAccept, tokens } from "./model.js";
+import { AT_ONCE, KINDS, ROLE_INFO, activity, age, chapterTitle, chapters, changes, clock, counts, decisions, firstLine, jobName, leadQuestions, modelName, nextName, nowTasks, openQuestions, planWaits, plural, short, stepLine, taskOf, repos, reviewers, roundName, stages, taskState, toAccept, tokens, waitsFor } from "./model.js";
 import { icon } from "./resolve.js";
 import { Composer, bindEnter } from "./compose.js";
 import { addNote, draftCommit, endReview, openDiff, openReview, reviewedRoots } from "./sidekick.js";
@@ -52,15 +52,16 @@ export class Board {
   who(job, id) { return id === "you" ? "You" : id === "lead" ? "Lead" : ROLE_INFO[taskOf(job, id)?.role]?.name ?? "Agent"; }
 
   header(t, job) {
-    const c = counts(job), n = job.tasks.reduce((a, x) => a + (x.files?.length ?? 0), 0), whole = this.open.has("goal");
+    const now = nowTasks(job), done = now.filter((x) => x.status === "done").length, n = job.tasks.reduce((a, x) => a + (x.files?.length ?? 0), 0), whole = this.open.has("goal"), name = clip(jobName(job), 120), rounds = (job.round ?? 1) > 1 || job.later?.length || job.names;
     const tab = (id, label) => { const on = this.tab === id; return h_flex().id(`tab-${id}`).h(26).px(10).items_center().rounded(8).cursor_pointer().text_size(12.5).font_medium().text_color(on ? t.foreground : t.dim).when(on, (el) => el.bg(t.selected)).hover((s) => s.text_color(t.foreground)).on_click((_e, cx) => { this.tab = id; cx.notify(); }).child(label); };
     return v_flex().flex_none().px(18).pt(16).pb(6).gap(13)
       .child(h_flex().gap(10).items_start()
-        .child(v_flex().id("goal-text").flex_1().min_w(0).gap(3).on_click((_e, cx) => { whole ? this.open.delete("goal") : this.open.add("goal"); cx.notify(); }).when(job.goal !== clip(firstLine(job.goal), 120), (el) => el.cursor_pointer().tooltip(whole ? "Show less" : "Show all"))
-          .child(div().whitespace_normal().text_size(16).line_height("22px").font_semibold().text_color(t.foreground).child(whole ? job.goal : clip(firstLine(job.goal), 120)))
-          .child(div().truncate().text_size(12).text_color(t.dim).child(`${job.round > 1 ? `Round ${job.round} · ` : ""}${c.done} of ${c.total} done · ${age((job.ended ?? Date.now()) - job.started)} · ${short(tokens(job))} tokens`)))
+        .child(v_flex().id("goal-text").flex_1().min_w(0).gap(3).on_click((_e, cx) => { whole ? this.open.delete("goal") : this.open.add("goal"); cx.notify(); }).when(job.goal !== name, (el) => el.cursor_pointer().tooltip(whole ? "Show less" : "Show what you asked for"))
+          .child(div().whitespace_normal().text_size(16).line_height("22px").font_semibold().text_color(t.foreground).child(name))
+          .when(whole, (el) => el.child(div().whitespace_normal().text_size(12.5).line_height("18px").text_color(t.muted).child(job.goal)))
+          .child(div().truncate().text_size(12).text_color(t.dim).child(`${now.length ? `${rounds ? `${clip(roundName(job).split(/[:：–—]/)[0].trim(), 24)} · ` : ""}${done} of ${now.length} done · ` : ""}${age((job.ended ?? Date.now()) - job.started)} · ${short(tokens(job))} tokens`)))
         .child(button(t, "roles", null, openRoles, { kind: "ghost", icon: "roles", tip: "Agents and models" })))
-      .when(c.total > 0, (el) => el.child(segments(t, nowTasks(job).map((x) => taskState(job, x)), 3)))
+      .when(now.length > 0, (el) => el.child(segments(t, now.map((x) => taskState(job, x)), 3)))
       .child(h_flex().ml(-10).gap(2).child(tab("overview", "Overview")).child(tab("activity", "Activity")).child(tab("changes", n ? `Changes · ${n}` : "Changes")));
   }
 
@@ -91,16 +92,18 @@ export class Board {
     const next = job.tasks.filter((x) => x.status === "queued");
     const place = (id) => next.findIndex((y) => y.id === id) + 1 || id.slice(1);
     return card(t, v_flex().id("plan").p(16).gap(14).mb(6))
-      .child(h_flex().gap(8).items_center().child(ico("lead", 15).text_color(t.accent)).child(div().flex_1().text_size(15).font_semibold().text_color(t.foreground).child(job.round > 1 ? `Round ${job.round} is ready` : "The plan is ready")).child(div().text_size(12).text_color(t.dim).child(plural(next.length, "task"))))
-      .child(v_flex().gap(14).children(next.map((x, i) => { const k = `brief-${x.id}`, all = this.open.has(k), brief = x.brief ?? "";
+      .child(h_flex().gap(8).items_center().child(ico("lead", 15).text_color(t.accent)).child(div().flex_1().text_size(15).font_semibold().text_color(t.foreground).whitespace_normal().child(job.names?.[job.round ?? 1] ?? (job.round > 1 ? `Round ${job.round} is ready` : "The plan is ready"))).child(div().flex_none().text_size(12).text_color(t.dim).child([plural(next.length, "task"), this.order(next)].filter(Boolean).join("  ·  "))))
+      .child(v_flex().gap(14).children(this.flow(t, next, (x) => { const i = next.indexOf(x), k = `brief-${x.id}`, all = this.open.has(k), brief = x.brief ?? "";
         return h_flex().id(k).gap(11).items_start().when(brief.length > 0, (el) => el.cursor_pointer().tooltip(all ? "Show less" : "Show the whole brief").on_click((_e, cx) => { all ? this.open.delete(k) : this.open.add(k); cx.notify(); }))
           .child(div().w(15).flex_none().text_size(12).line_height("19px").text_color(t.dim).child(String(i + 1)))
           .child(v_flex().flex_1().min_w(0).gap(2).child(div().whitespace_normal().text_size(13.5).line_height("19px").font_medium().text_color(t.foreground).child(x.title))
             .child(facts(t, [ROLE_INFO[x.role].name, modelName(x.ran ?? x.model), x.repo, x.after?.length && `after ${x.after.map(place).join(", ")}`]))
-            .when(brief.length > 0, (el) => el.child(div().pt(2).whitespace_normal().text_size(12.5).line_height("18px").text_color(t.muted).child(all ? brief : clip(brief.replace(/\s+/g, " "), 120))))); })))
+            .when(brief.length > 0, (el) => el.child(div().pt(2).whitespace_normal().text_size(12.5).line_height("18px").text_color(t.muted).child(all ? brief : clip(brief.replace(/\s+/g, " "), 120))))); }, 14)))
+      .when(next.some((x) => x.role === "worker"), (el) => el.child(this.guard(t, next.some((x) => x.role === "reviewer") ? "A reviewer checks this round, security included" : null, "No review in this round", "Add a review")))
       .when(Boolean(job.later?.length), (el) => el.child(this.later(t, job)))
+      .child(div().whitespace_normal().text_size(12).line_height("17px").text_color(t.dim).child("Nothing runs until you start it. It can wait as long as you like."))
       .child(h_flex().flex_wrap().gap(7).child(button(t, "approve", "Approve and start", (cx) => cx.spawn(async (cx) => { await this.store.act(cx, "approve", "approve", this.space); }), { kind: "primary", busy: this.store.busy.has("approve") }))
-        .when(Boolean(job.later?.length), (el) => el.child(button(t, "approve-all", "Approve all rounds", (cx) => cx.spawn(async (cx) => { await this.store.act(cx, "approve", "approve", this.space, { all: true }); }), { tip: "Later rounds start without asking. You can take this back" })))
+        .when(Boolean(job.later?.length), (el) => el.child(button(t, "approve-all", "Start everything", (cx) => cx.spawn(async (cx) => { await this.store.act(cx, "approve", "approve", this.space, { all: true }); }), { tip: "Later rounds start without asking. You can take this back" })))
         .child(button(t, "revise", "Ask for changes", (cx) => this.write(cx), { kind: "ghost" })));
   }
   // The way after this round, as the lead sees it now.
@@ -110,28 +113,108 @@ export class Board {
       .child(div().text_size(12).font_medium().text_color(t.dim).child("After this"))
       .children(list.map((s) => div().whitespace_normal().text_size(12.5).line_height("17px").text_color(t.muted).child(s))).when(more > 0, (el) => el.child(div().text_size(12).text_color(t.dim).child(`${more} more`)));
   }
-  // What earlier rounds did, folded: a long plan stays readable.
-  rounds(t, job) {
-    const now = nowTasks(job), old = job.tasks.filter((x) => !now.includes(x)), open = this.open.has("rounds"), wait = toAccept(job).filter((x) => old.includes(x)).length;
-    return !old.length ? [] : [h_flex().id("rounds").flex_none().h(28).px(8).gap(6).items_center().cursor_pointer().text_size(12).text_color(t.dim).hover((s) => s.text_color(t.foreground)).on_click((_e, cx) => { open ? this.open.delete("rounds") : this.open.add("rounds"); cx.notify(); }).child(ico(open ? "down" : "right", 12)).child(`Earlier rounds · ${plural(old.length, "task")}${wait ? ` · ${wait} to accept` : ""}`), ...(open ? old.map((x, i) => this.task(t, job, x, i === old.length - 1)) : [])];
+  // Tasks in the order they run. Those that run at the same time stand together in a frame; the rest follow each other on one line.
+  flow(t, tasks, row, gap = 0) {
+    const all = stages(tasks), cap = this.job.atOnce || AT_ONCE;
+    return all.map((s, i) => (s.length === 1 ? row(s[0], i === all.length - 1 || all[i + 1].length > 1)
+      : v_flex().id(`same-${s[0].id}`).flex_none().my(gap ? 0 : 5).p(gap ? 12 : 0).pt(9).gap(gap).rounded(12).border(1).border_color(t.foreground + "1f")
+        .child(h_flex().px(gap ? 0 : 8).gap(8).items_center().text_size(11.5).line_height("16px").text_color(t.dim).child(ico("parallel", 14)).child(s.length > cap && s.some((x) => !x.started) ? `${s.length} side by side, ${cap} at a time` : `${s.length} at the same time`)).children(s.map((x) => row(x, true)))));
+  }
+  order(tasks) { const all = stages(tasks), most = Math.max(...all.map((s) => s.length)); return tasks.length < 2 ? null : most > 1 ? `Up to ${Math.min(most, this.job.atOnce || AT_ONCE)} at the same time` : "One after another"; }
+  // A round on the way: a line you can open. `mark` is its state.
+  stop(t, id, mark, name, sub, onClick) {
+    return h_flex().id(id).flex_none().min_h(30).px(8).py(5).gap(12).items_start().rounded(10).when(Boolean(onClick), (el) => el.cursor_pointer().hover((h) => h.bg(t.hover)).on_click((_e, cx) => onClick(cx)))
+      .child(div().pt(2).child(mark)).child(div().flex_1().min_w(0).whitespace_normal().text_size(13).line_height("19px").text_color(t.muted).child(name)).when(Boolean(sub), (el) => el.child(div().flex_none().text_size(11.5).line_height("19px").text_color(t.dim).child(sub)));
+  }
+  flip(key) { return (cx) => { this.open.has(key) ? this.open.delete(key) : this.open.add(key); cx.notify(); }; }
+  // The rounds before this one, one line each; the two newest are always in sight.
+  before(t, job) {
+    const now = nowTasks(job), old = job.tasks.filter((x) => !now.includes(x)), all = [...new Set(old.map((x) => x.round ?? 1))], shown = this.open.has("old") || all.length < 4 ? all : all.slice(-2);
+    return [...(shown.length < all.length ? [this.stop(t, "old", ico("right", 14).text_color(t.dim), `${all.length - shown.length} earlier`, null, this.flip("old"))] : []), ...shown.flatMap((r) => {
+      const list = old.filter((x) => (x.round ?? 1) === r), key = `round-${r}`, open = this.open.has(key), wait = toAccept(job).filter((x) => list.includes(x)).length, bad = list.some((x) => x.status === "failed"), said = job.reports?.findLast((x) => x.round === r)?.result;
+      return [this.stop(t, key, glyph(t, bad ? "failed" : "done", 15), roundName(job, r), wait ? `${wait} to review` : plural(list.length, "task"), this.flip(key)),
+        ...(open ? [...(said ? [div().flex_none().pl(35).pr(8).pb(4).whitespace_normal().text_size(12.5).line_height("18px").text_color(t.dim).child(said)] : []), v_flex().flex_none().pl(18).children(list.map((x, i) => this.task(t, job, x, i === list.length - 1)))] : [])];
+    })];
+  }
+  // What comes after this round, and whether it asks you first.
+  after(t, job) {
+    if (!job.later?.length) return null;
+    const all = this.open.has("later"), list = all ? job.later : job.later.slice(0, 3), more = job.later.length - list.length, auto = Boolean(job.auto), busy = this.store.busy.has("auto");
+    return v_flex().flex_none().pt(6)
+      .children(list.map((s, i) => this.stop(t, `after-${i}`, ico("queued", 15).text_color(t.dim), s, i ? null : "Next")))
+      .when(more > 0 || all && job.later.length > 3, (el) => el.child(this.stop(t, "more-later", ico(all ? "down" : "right", 14).text_color(t.dim), all ? "Show less" : `${more} more`, null, this.flip("later"))))
+      .child(h_flex().id("auto").mt(6).px(8).py(6).gap(10).items_center().rounded(10).when(!busy, (el) => el.cursor_pointer().hover((h) => h.bg(t.hover)).on_click((_e, cx) => cx.spawn(async (cx) => { await this.store.act(cx, "auto", "auto", this.space, { on: !auto }); })))
+        .child(div().flex_1().min_w(0).whitespace_normal().text_size(12).line_height("17px").text_color(t.dim).child(auto ? "The next ones start without asking you" : "Ask me before the next one starts"))
+        .child(h_flex().w(28).h(16).p(2).flex_none().rounded(8).bg(auto ? t.selected : t.accent).when(!auto, (el) => el.justify_end()).child(div().size(12).rounded_full().bg(auto ? t.muted : t.background))));
+  }
+  // The plan goes on: one click, in the same session, also days later. Kept in sight above the message field.
+  onward(t, job) {
+    const go = (all) => (cx) => cx.spawn(async (cx) => { const id = this.space, closed = !liveStatus(job.lead.terminal); if ((await this.store.act(cx, "next", "next", id, { all, closed })) && closed) resume(spaces().find((y) => y.id === id), "lead", "Lead"); }), busy = this.store.busy.has("next"), more = job.later.length - 1;
+    return v_flex().id("onward").flex_none().mx(8).mt(6).px(14).py(11).gap(9).rounded(14).bg(t.foreground + "0a").border(1).border_color(t.foreground + "12")
+      .child(v_flex().gap(1).child(div().text_size(12).line_height("17px").text_color(t.dim).child(more ? `Next in the plan, ${more} more after it` : "Next in the plan")).child(div().truncate().text_size(13).line_height("19px").font_medium().text_color(t.foreground).child(job.later[0])))
+      .child(h_flex().flex_wrap().gap(7).child(button(t, "next", `Continue to ${nextName(job) === "Next round" ? "the next round" : nextName(job)}`, go(false), { kind: "primary", icon: "lead", busy, tip: "The same lead plans it, and shows you the tasks before anything starts" }))
+        .when(more > 0, (el) => el.child(button(t, "next-all", "Run everything left", go(true), { kind: "ghost", off: busy, tip: "Every round starts without asking. You can take this back" }))));
   }
 
-  fact(t, label, text) { return h_flex().gap(10).items_start().text_size(12.5).line_height("18px").child(div().w(40).flex_none().text_color(t.dim).child(label)).child(div().flex_1().min_w(0).whitespace_normal().text_color(t.foreground).child(text)); }
+  // Whether someone checks the change: said either way, with a way to get it.
+  guard(t, yes, no, label) {
+    const space = this.space;
+    return h_flex().gap(9).items_center().child(ico("reviewer", 14).text_color(yes ? t.ansi2 : t.dim)).child(div().flex_1().min_w(0).whitespace_normal().text_size(12.5).line_height("18px").text_color(yes ? t.muted : t.dim).child(yes ?? no))
+      .when(!yes, (el) => el.child(button(t, "add-review", label, (cx) => cx.spawn(async (cx) => { await this.store.act(cx, "review", "review", space); }), { busy: this.store.busy.has("review"), tip: "The lead adds an agent that reads the change, security included" })));
+  }
+  reviewed(t, job) {
+    const list = reviewers(job).filter((x) => x.summary), found = list.flatMap((x) => x.summary.findings ?? []), high = found.filter((f) => f.level === "high");
+    if (!list.length) return this.guard(t, null, "Nobody reviewed this round", "Ask for a review");
+    return h_flex().id("reviewed").mx(-8).px(8).py(5).gap(9).items_start().rounded(8).cursor_pointer().hover((h) => h.bg(t.hover)).on_click((_e, cx) => this.show(cx, list.at(-1).id))
+      .child(div().pt(2).child(ico("reviewer", 14).text_color(high.length ? t.ansi1 : t.dim))).child(v_flex().flex_1().min_w(0).gap(2).text_size(12.5).line_height("18px")
+        .child(div().whitespace_normal().font_medium().text_color(t.foreground).child(found.length ? `Review found ${plural(found.length, "problem")}${high.length ? `, ${high.length} serious` : ""}` : "Reviewed, no problems found"))
+        .child(div().whitespace_normal().text_color(t.muted).child(clip((high[0] ?? found[0])?.text ?? list.map((x) => x.summary.security ?? x.summary.result).join(" "), 130)))).child(div().pt(3).child(ico("right", 12).text_color(t.dim)));
+  }
+  findings(t, list) {
+    return v_flex().gap(9).children(list.map((f) => h_flex().gap(10).items_start().child(div().w(52).flex_none().text_size(12).line_height("18px").font_medium().text_color(f.level === "high" ? t.ansi1 : f.level === "medium" ? t.ansi3 : t.dim).child({ high: "High", medium: "Medium" }[f.level] ?? "Low"))
+      .child(v_flex().flex_1().min_w(0).child(div().whitespace_normal().text_size(12.5).line_height("18px").text_color(t.foreground).child(f.text)).when(Boolean(f.where), (el) => el.child(div().truncate().text_size(11.5).line_height("17px").text_color(t.dim).child(f.where))))));
+  }
+
+  // A question and its answer are one thing. Only one that waits for you is marked.
+  exchange(t, job, q) {
+    const mine = q.to !== "lead", own = q.by === "lead" && (q.basis ?? "own") === "own", from = { goal: "from your goal", plan: "from the plan", code: "from the code", own: "its own judgement" }[q.basis] ?? "";
+    return this.talked(t, `qa-${q.id}`, [{ who: this.who(job, q.from), note: mine ? "asked you" : "asked the lead", text: q.text }, ...(q.answer ? [{ who: q.by === "lead" ? "Lead" : "You", note: q.by === "lead" ? `answered${from ? `, ${from}` : ""}` : "answered", text: q.answer }] : [{ who: mine ? "You" : "Lead", note: "", text: mine ? "Waiting for your answer" : "Is on it" }])], q.at,
+      { hot: mine && !q.answer, foot: own ? h_flex().ml(-11).child(button(t, `change-${q.id}`, "Decide differently", (cx) => { this.show(cx, taskOf(job, q.from) ? q.from : null); this.write(cx); }, { kind: "ghost", tip: "Tell the lead what it should be; it passes that on" })) : null });
+  }
+  // Settled without you. Usually fine, but you should not have to find out from the code.
+  decided(t, job) {
+    const list = decisions(job), open = this.open.has("decided");
+    return !list.length ? [] : [this.stop(t, "decided", ico("bulb", 15).text_color(t.dim), `The lead settled ${plural(list.length, "question")} without you`, open ? "Hide" : "Look", this.flip("decided")),
+      ...(open ? list.map((q) => v_flex().id(`dec-${q.id}`).flex_none().ml(27).px(8).py(7).gap(2).rounded(10).cursor_pointer().hover((h) => h.bg(t.hover)).tooltip("Open the task, to read it all or decide differently").on_click((_e, cx) => this.show(cx, q.from))
+        .child(div().whitespace_normal().text_size(12.5).line_height("18px").text_color(t.dim).child(clip(q.text, 160))).child(div().whitespace_normal().text_size(12.5).line_height("18px").text_color(t.foreground).child(clip(q.answer, 200)))) : [])];
+  }
+  // First thing to read: does it need you, and what is going on.
+  state(t, job) {
+    const now = nowTasks(job), on = now.filter((x) => x.status === "working").length, next = now.filter((x) => x.status === "queued").length, asked = leadQuestions(job).length, stuck = [job.lead, ...now].some((x) => liveStatus(x.terminal) === "blocked");
+    const text = stuck ? "An agent waits at a prompt in its terminal" : asked ? "The lead is answering a worker" : on ? `${on} working${next ? `, ${next} to go` : ""}` : job.lead.now ?? "The lead is thinking";
+    return h_flex().id("state").flex_none().px(8).pt(2).pb(6).gap(12).items_center().text_size(12.5).line_height("18px").child(glyph(t, stuck ? "blocked" : "working", 15)).child(div().flex_1().min_w(0).truncate().text_color(t.foreground).child(text)).when(!stuck, (el) => el.child(div().flex_none().text_color(t.dim).child("Nothing needs you")));
+  }
+
+  // Agents write long. Two or three lines are enough at first; a click shows the rest.
+  prose(t, key, text, most, size = 12.5) {
+    const all = this.open.has(key), s = String(text).replaceAll("`", ""), long = s.length > most;
+    return div().id(key).whitespace_normal().text_size(size).line_height(size > 12.5 ? "19px" : "18px").text_color(t.foreground).when(long, (el) => el.cursor_pointer().tooltip(all ? "Show less" : "Show all").on_click((_e, cx) => { cx.stop_propagation(); this.flip(key)(cx); })).child(all ? s : clip(s, most));
+  }
+  fact(t, label, text) { return h_flex().gap(10).items_start().text_size(12.5).line_height("18px").child(div().w(56).flex_none().text_color(t.dim).child(label)).child(div().flex_1().min_w(0).child(this.prose(t, `fact-${label}-${this.view ?? "job"}`, text, 130))); }
   // What is still open can go to Sidekick's Notes, so it is not lost with the job.
   left(t, id, text) { const space = this.space; return h_flex().gap(4).items_start().child(div().flex_1().min_w(0).child(this.fact(t, "Left", text))).child(div().flex_none().mt(-5).child(button(t, id, null, () => addNote(space, text), { kind: "ghost", icon: "note", tip: "Add to Notes" }))); }
 
   // One line of the timeline per task: what it is, what it is doing or did. `last` ends the hairline.
   task(t, job, x, last = true) {
     const st = taskState(job, x), prompt = liveStatus(x.terminal) === "blocked" && st !== "blocked", s = x.summary, on = st === "working";
-    const line = prompt ? "Waiting at a prompt in its terminal" : st === "blocked" ? "Waiting for your answer" : on && leadQuestions(job).some((q) => q.from === x.id) ? "Asked the lead" : on ? stepLine(x.steps?.at(-1), true) || "Starting" : s?.result ?? (x.brief ? firstLine(x.brief) : LABEL[st]);
-    const waits = st === "queued" ? (x.after ?? []).filter((id) => taskOf(job, id)?.status !== "done").length : 0;
+    const line = prompt ? "Waiting at a prompt in its terminal" : st === "blocked" ? "Waiting for your answer" : on && leadQuestions(job).some((q) => q.from === x.id) ? "Asked the lead" : on ? stepLine(x.steps?.at(-1), true) || "Starting" : s?.findings?.length ? `${plural(s.findings.length, "problem")} found. ${s.result}` : s?.result ?? (st === "queued" ? waitsFor(job, x) : LABEL[st]);
     return h_flex().id(`task-${x.id}`).relative().flex_none().px(8).py(9).gap(12).items_start().rounded(10).cursor_pointer().hover((h) => h.bg(t.hover)).on_click((_e, cx) => this.show(cx, x.id))
       .when(!last, (el) => el.child(div().absolute().left(15).top(32).bottom(-9).w(1).bg(t.foreground + "14")))
       .child(div().pt(2).child(glyph(t, prompt ? "blocked" : st, 15)))
       .child(v_flex().flex_1().min_w(0).gap(2)
         .child(h_flex().gap(10).items_center().child(div().flex_1().min_w(0).truncate().text_size(13.5).line_height("19px").font_medium().text_color(st === "queued" ? t.muted : t.foreground).child(x.title)).when(Boolean(x.add || x.del), (el) => el.child(diffstat(t, x.add ?? 0, x.del ?? 0))))
-        .child(div().whitespace_normal().text_size(12.5).line_height("18px").text_color(st === "queued" ? t.dim : t.muted).child(clip(line, 110)))
-        .child(h_flex().gap(8).items_center().child(div().flex_1().min_w(0).child(facts(t, [ROLE_INFO[x.role].name, x.repo, waits ? `after ${plural(waits, "task")}` : x.started && age((x.ended ?? Date.now()) - x.started)])))
+        .when(Boolean(line), (el) => el.child(div().whitespace_normal().text_size(12.5).line_height("18px").text_color(st === "queued" ? t.dim : t.muted).child(clip(line, 110))))
+        .child(h_flex().gap(8).items_center().child(div().flex_1().min_w(0).child(facts(t, [ROLE_INFO[x.role].name, x.repo, x.started && st !== "queued" && age((x.ended ?? Date.now()) - x.started)])))
           .when(st === "done" && x.role === "worker", (el) => el.child(div().flex_none().text_size(11.5).font_medium().text_color(x.accepted ? t.dim : t.accent).child(x.accepted ? "Accepted" : "To review")))));
   }
 
@@ -144,14 +227,15 @@ export class Board {
 
   report(t, job) {
     const r = job.report, d = changes(job), wait = toAccept(job), space = spaces().find((s) => s.active), all = repos(job), message = r.commit ?? clip(firstLine(job.goal), 72);
-    const commit = (x, label) => button(t, `commit-${x.root}`, label, (cx) => draftCommit(cx, space, x, message), { kind: wait.length ? "soft" : "primary", icon: "commit", tip: `Opens the Git panel on ${x.repo} with a message ready. You stage and commit there` });
+    const commit = (x, label) => button(t, `commit-${x.root}`, label, (cx) => draftCommit(cx, space, x, message), { kind: wait.length || job.later?.length ? "soft" : "primary", icon: "commit", tip: `Opens the Git panel on ${x.repo} with a message ready. You stage and commit there` });
     return card(t, v_flex().id("report").p(16).gap(12).mb(6))
-      .child(h_flex().gap(8).items_center().child(ico("check", 15).text_color(t.done)).child(div().flex_1().text_size(14).font_semibold().text_color(t.foreground).child(wait.length ? `Finished · ${plural(wait.length, "task")} to accept` : "Finished")).when(d.add + d.del > 0, (el) => el.child(diffstat(t, d.add, d.del))))
-      .child(div().whitespace_normal().text_size(13).line_height("19px").text_color(t.foreground).child(r.result))
+      .child(h_flex().gap(8).items_center().child(ico("check", 15).text_color(t.done)).child(div().flex_1().text_size(14).font_semibold().text_color(t.foreground).child(`${job.later?.length ? `${clip(roundName(job).split(/[:：–—]/)[0].trim(), 24)} finished` : "Finished"}${wait.length ? ` · ${plural(wait.length, "task")} to accept` : ""}`)).when(d.add + d.del > 0, (el) => el.child(diffstat(t, d.add, d.del))))
+      .child(this.prose(t, `result-${job.id}`, r.result, 220, 13))
       .when(Boolean(r.tests), (el) => el.child(this.fact(t, "Tests", r.tests))).when(Boolean(r.left), (el) => el.child(this.left(t, "report-left", r.left)))
+      .when(all.length > 0, (el) => el.child(this.reviewed(t, job)))
       .when(all.length > 1, (el) => el.child(v_flex().gap(5).child(div().text_size(12).text_color(t.dim).child(`Changes in ${all.length} repos, each with its own commit`)).children(all.map((x) => h_flex().gap(8).items_center().child(div().flex_1().min_w(0).truncate().text_size(12.5).text_color(t.foreground).child(x.repo)).child(diffstat(t, x.add, x.del)).child(commit(x, "Commit…"))))))
       .child(h_flex().flex_wrap().gap(7).items_center()
-        .when(wait.length > 0, (el) => el.child(button(t, "next-task", "Check next task", (cx) => this.show(cx, wait[0].id), { kind: "primary" })))
+        .when(wait.length > 0, (el) => el.child(button(t, "next-task", "Check next task", (cx) => this.show(cx, wait[0].id), { kind: job.later?.length ? "soft" : "primary" })))
         .when(all.length === 1, (el) => el.child(commit(all[0], "Commit…")))
         .child(button(t, "new-job", "New job", (cx) => { this.fresh = true; this.pads.get(`goal ${space.id}`)?.focus(); cx.notify(); }, { kind: "ghost", icon: "plus" })));
   }
@@ -168,19 +252,35 @@ export class Board {
       .when(x.hidden > 0, (el) => el.child(div().px(7).py(4).whitespace_normal().text_size(12).text_color(t.dim).child(`${plural(x.hidden, "changed file")} left out: the name looks like a secret`)));
   }
 
-  // One line of history. Output is folded to one line (a command's last: that is its outcome); a failure is always in full.
-  step(t, key, s, { who, onOpen } = {}) {
-    const k = KINDS[s.kind], bad = s.ok === false || s.kind === "failed", open = bad || this.open.has(key), lines = (s.out ?? "").split("\n"), more = lines.length > 1 && !bad;
-    const icon = bad ? "x" : k?.icon ?? { say: "reply", plan: "lead", yes: "check", ask: "question", done: "check" }[s.kind] ?? "queued", color = bad ? t.ansi1 : s.kind === "ask" ? t.blocked : s.kind === "done" || s.kind === "yes" ? t.done : s.ok ? t.ansi2 : t.dim;
-    return h_flex().id(`step-${key}`).flex_none().gap(9).py(5).px(7).items_start().rounded(8)
-      .when(more || Boolean(onOpen), (el) => el.cursor_pointer().hover((h) => h.bg(t.hover)).on_click((_e, cx) => { if (onOpen) return onOpen(cx); open ? this.open.delete(key) : this.open.add(key); cx.notify(); }))
-      .child(div().w(34).flex_none().text_size(11).line_height("18px").text_color(t.dim).child(clock(s.at)))
-      .child(div().pt(2.5).child(ico(icon, 13).text_color(color)))
-      .child(v_flex().flex_1().min_w(0).gap(4)
-        .when(Boolean(who), (el) => el.child(div().truncate().text_size(11.5).text_color(t.dim).child(who)))
-        .child(div().whitespace_normal().text_size(12.5).line_height("18px").text_color(t.foreground).child(clip(k ? stepLine(s, s.live) : s.text, 400)))
-        .when(Boolean(s.out), (el) => el.child(v_flex().px(9).py(6).rounded(7).bg(t.foreground + "0a").font_family(settings().font_family).text_size(11.5).line_height("16px").text_color(bad ? t.foreground : t.muted)
-          .children((open ? lines : s.kind === "run" ? lines.slice(-1) : lines.slice(0, 1)).map((l) => div().whitespace_normal().child(l || " "))).when(more && !open, (x) => x.child(div().text_color(t.dim).child(plural(lines.length - 1, "more line")))))));
+  // One line of history: mark, words, time. A command's output opens with a click; a failure is always open.
+  step(t, key, s) {
+    const k = KINDS[s.kind], bad = s.ok === false || s.kind === "failed", open = bad || this.open.has(key), more = Boolean(s.out) && !bad, words = clip(k ? stepLine(s, s.live) : s.text, 400);
+    const icon = bad ? "x" : s.live ? "spinner" : k?.icon ?? { plan: "lead", yes: "check", done: "check" }[s.kind] ?? "queued", color = bad ? t.ansi1 : s.live ? t.working : s.kind === "done" || s.kind === "yes" ? t.done : t.dim, mark = ico(icon, 14).text_color(color);
+    return this.row(t, key, s.live ? mark.spin(1100) : mark, words, s.at, { loud: !k || s.live || bad, wrap: !k || open, onClick: more ? this.flip(key) : null, body: open && s.out ? v_flex().px(10).py(7).rounded(8).bg(t.foreground + "0a").font_family(settings().font_family).text_size(11.5).line_height("16px").text_color(bad ? t.foreground : t.muted).children(s.out.split("\n").map((l) => div().whitespace_normal().child(l || " "))) : null });
+  }
+  row(t, key, mark, words, at, { loud, wrap, onClick, body, more } = {}) {
+    return h_flex().id(`step-${key}`).flex_none().gap(11).py(5).px(7).items_start().rounded(8).when(Boolean(onClick), (el) => el.cursor_pointer().hover((h) => h.bg(t.hover)).on_click((_e, cx) => onClick(cx)))
+      .child(div().pt(2).child(mark))
+      .child(v_flex().flex_1().min_w(0).gap(5).child(h_flex().gap(6).items_center().child(((el) => (wrap ? el.whitespace_normal() : el.truncate()))(div().min_w(0).text_size(12.5).line_height("18px").text_color(loud ? t.foreground : t.muted)).child(words)).when(Boolean(more), (el) => el.child(ico(more, 11).text_color(t.dim)))).when(Boolean(body), (el) => el.child(body)))
+      .child(div().flex_none().text_size(11).line_height("18px").text_color(t.dim).child(clock(at)));
+  }
+  // Whatever a story holds: folded steps, a question with its answer, a message, or one step.
+  entry(t, job, key, y) {
+    if (y.q) return this.exchange(t, job, y.q);
+    if (y.kind === "say") return this.talked(t, `m-${key}`, [{ who: this.who(job, y.who), to: y.to && this.who(job, y.to), text: y.text }], y.at);
+    if (!y.sort) return this.step(t, key, y);
+    const open = this.open.has(key);
+    return this.row(t, key, ico({ look: "file", edit: "pencil", run: "terminal" }[y.sort], 14).text_color(t.dim), chapterTitle(y), y.at, { more: open ? "down" : "right", onClick: this.flip(key), body: open ? v_flex().ml(-7).children(y.steps.map((s, i) => this.step(t, `${key}-${i}`, s))) : null });
+  }
+  // People and agents talking stand out from the work around them: who, then their words, on one quiet surface.
+  talked(t, id, parts, at, { hot, foot } = {}) {
+    return v_flex().id(id).flex_none().my(6).px(13).py(11).gap(11).rounded(12).bg(t.foreground + "0a").border(1).border_color(hot ? t.blocked : t.foreground + "12")
+      .children(parts.map((p, i) => { const key = `${id}-${i}`, all = this.open.has(key), long = p.text.length > 320;
+        return v_flex().gap(3).when(i > 0, (el) => el.pt(11).border_t(1).border_color(t.foreground + "12"))
+          .child(h_flex().gap(6).items_center().text_size(12).line_height("17px").child(div().font_semibold().text_color(t.foreground).child(p.who)).child(div().flex_1().min_w(0).truncate().text_color(t.dim).child(p.to ? `to ${p.to.toLowerCase()}` : p.note ?? "")).when(!i, (el) => el.child(div().flex_none().text_size(11).text_color(t.dim).child(clock(at)))))
+          .child(div().whitespace_normal().text_size(13).line_height("20px").text_color(t.foreground).child(all ? p.text : clip(p.text, 320)))
+          .when(long, (el) => el.child(div().id(`${key}-more`).cursor_pointer().text_size(12).text_color(t.accent).on_click((_e, cx) => this.flip(key)(cx)).child(all ? "Show less" : "Show all"))); }))
+      .when(Boolean(foot), (el) => el.child(foot));
   }
 
   section(t, title, right, body) { return v_flex().flex_none().gap(3).child(h_flex().h(28).items_center().gap(8).child(div().flex_1().text_size(12).font_medium().text_color(t.dim).child(title)).when(Boolean(right), (el) => el.child(right))).child(body); }
@@ -188,7 +288,7 @@ export class Board {
   detail(t, job, x) {
     const st = taskState(job, x), s = x.summary, asked = job.questions.filter((q) => q.from === x.id || q.about === x.id), space = this.space, quiet = (text) => div().whitespace_normal().text_size(12.5).line_height("18px").text_color(t.dim).child(text);
     // Its questions, your answers and messages belong in the same story as its steps.
-    const story = [...(x.steps ?? []).map((y, i, a) => (st === "working" && (y.key ? !y.end : i === a.length - 1 && y.ok == null) ? { ...y, live: true } : y)), ...asked.flatMap((q) => [{ at: q.at, kind: "ask", text: `${q.from === "lead" ? "The lead asked you" : "Asked the lead"}: ${q.text}` }, ...(q.answer ? [{ at: q.answered, kind: "say", text: `${q.by === "lead" ? "The lead" : "You"} answered: ${q.answer}` }] : [])]), ...(job.talk ?? []).filter((m) => m.from === x.id || m.to === x.id || m.about === x.id).map((m) => ({ at: m.at, kind: "say", text: `${this.who(job, m.from)}: ${m.text}` }))].sort((a, b) => a.at - b.at);
+    const story = [...(x.steps ?? []).map((y, i, a) => (st === "working" && (y.key ? !y.end : i === a.length - 1 && y.ok == null) ? { ...y, live: true } : y)), ...asked.map((q) => ({ at: q.at, q })), ...(job.talk ?? []).filter((m) => m.from === x.id || m.to === x.id || m.about === x.id).map((m) => ({ ...m, kind: "say", who: m.from }))].sort((a, b) => a.at - b.at);
     const nextUp = toAccept(job).find((y) => y.id !== x.id);
     return v_flex().gap(20)
       .child(v_flex().gap(10)
@@ -198,13 +298,22 @@ export class Board {
           .when(st === "done" && x.role === "worker", (e) => e.child(button(t, "accept", x.accepted ? "Accepted" : "Accept", (cx) => cx.spawn(async (cx) => { const on = !x.accepted; await this.accept(cx, job, [x.id], on); if (on && nextUp) this.show(cx, nextUp.id); }), { kind: x.accepted ? "soft" : "primary", icon: "check", busy: this.store.busy.has("accept"), tip: x.accepted ? "Click to undo" : nextUp ? "Then opens the next one" : undefined })))
           .when(Boolean(x.terminal), (e) => e.child(button(t, "ask-fix", st === "done" ? "Ask for a fix" : "Message", (cx) => this.write(cx), { icon: "reply", tip: "Goes to the lead, which passes it on" })).child(liveStatus(x.terminal) || !x.session ? button(t, "term", "Terminal", () => peek(x.terminal), { kind: "ghost", icon: "terminal" }) : button(t, "resume", "Resume session", () => resume(spaces().find((y) => y.id === space), x.id, clip(x.title, 24)), { kind: "ghost", icon: "terminal", tip: "Opens its Claude session again, with everything it knew" })))))
       .children(openQuestions(job).filter((q) => q.from === x.id || q.about === x.id).map((q) => this.question(t, job, q)))
-      .when(Boolean(s), (el) => el.child(this.section(t, "Result", null, v_flex().gap(6).child(div().whitespace_normal().text_size(13).line_height("19px").text_color(t.foreground).child(s?.result)).when(Boolean(s?.why), (y) => y.child(this.fact(t, "Why", s.why))).when(Boolean(s?.tests), (y) => y.child(this.fact(t, "Tests", s.tests))).when(Boolean(s?.left), (y) => y.child(this.left(t, "task-left", s.left))))))
+      .when(Boolean(s), (el) => el.child(this.section(t, "Result", null, v_flex().gap(6).child(this.prose(t, `result-${x.id}`, s?.result ?? "", 400, 13)).when(Boolean(s?.why), (y) => y.child(this.fact(t, "Why", s.why))).when(Boolean(s?.tests), (y) => y.child(this.fact(t, "Tests", s.tests))).when(Boolean(s?.security), (y) => y.child(this.fact(t, "Security", s.security))).when(Boolean(s?.left), (y) => y.child(this.left(t, "task-left", s.left))))))
+      .when(Boolean(s?.findings?.length), (el) => el.child(this.section(t, `Problems found · ${s?.findings.length}`, null, this.findings(t, s?.findings))))
       .when(x.role === "worker", (el) => el.child(this.section(t, x.files?.length ? `Files changed · ${x.files.length}` : "Files changed", x.files?.length ? button(t, "review", "Review changes", (cx) => cx.spawn(async () => { await openReview(job, x.root); }), { icon: "diff", tip: `Every change in ${x.repo}, to accept or revert one by one` }) : null, x.files?.length ? this.files(t, x) : quiet(st === "queued" ? "This task has not started." : "Nothing yet."))))
-      .when(Boolean(x.brief), (el) => el.child(this.section(t, "What the lead asked for", null, div().whitespace_normal().text_size(12.5).line_height("18px").text_color(t.muted).child(x.brief))))
-      .child(this.section(t, story.length ? `What it did · ${plural((x.steps?.length ?? 0) + (x.dropped ?? 0), "step")}` : "What it did", null, story.length ? v_flex().mx(-7).when(Boolean(x.dropped), (e) => e.child(div().px(7).child(quiet(`The first ${plural(x.dropped, "step")} are only in its terminal.`)))).children(story.map((y, i) => this.step(t, `${x.id}-${y.at}-${i}`, y))) : quiet(st === "queued" ? "It starts when the tasks before it are done." : "No steps yet.")));
+      .when(Boolean(x.brief), (el) => el.child(this.section(t, "What the lead asked for", null, v_flex().gap(3).child(div().whitespace_normal().text_size(12.5).line_height("19px").text_color(t.muted).child(this.open.has(`b-${x.id}`) ? x.brief : clip(x.brief, 260))).when(x.brief.length > 260, (y) => y.child(div().id("brief-more").cursor_pointer().text_size(12).text_color(t.accent).on_click((_e, cx) => this.flip(`b-${x.id}`)(cx)).child(this.open.has(`b-${x.id}`) ? "Show less" : "Show all"))))))
+      .child(this.section(t, story.length ? `What it did · ${plural((x.steps?.length ?? 0) + (x.dropped ?? 0), "step")}` : "What it did", null, story.length ? v_flex().mx(-7).when(Boolean(x.dropped), (e) => e.child(div().px(7).child(quiet(`The first ${plural(x.dropped, "step")} are only in its terminal.`)))).children(chapters(story).map((y, i) => this.entry(t, job, `${x.id}-${y.at}-${i}`, y))) : quiet(st === "queued" ? "It starts when the tasks before it are done." : st === "working" ? "No steps yet." : "No steps were noted.")));
   }
 
-  feed(t, job) { return v_flex().children(activity(job).slice(0, 150).map((s, i) => { const x = taskOf(job, s.who), to = s.to ? ` → ${this.who(job, s.to)}` : ""; return this.step(t, `all-${i}`, s, { who: `${this.who(job, s.who)}${to}${x ? ` · ${x.title}` : ""}`, onOpen: x ? (cx) => this.show(cx, x.id) : null }); })); }
+  // Newest first. Each agent's name stands once above what it did in one go.
+  feed(t, job) {
+    let last = null;
+    return v_flex().children(chapters(activity(job).filter((s) => !s.of).slice(0, 200)).flatMap((s, i) => {
+      const x = taskOf(job, s.who), talk = s.q || (s.kind === "say" && s.to), head = !talk && s.who !== last;
+      last = talk ? null : s.who;
+      return [...(head ? [h_flex().id(`who-${i}`).flex_none().px(7).pt(i ? 14 : 2).pb(3).gap(7).items_center().when(Boolean(x), (el) => el.cursor_pointer().on_click((_e, cx) => this.show(cx, x.id))).child(div().flex_none().text_size(12).font_semibold().text_color(t.foreground).child(this.who(job, s.who))).child(div().flex_1().min_w(0).truncate().text_size(12).text_color(t.dim).child(x?.title ?? ""))] : []), !talk && s.kind === "say" ? this.step(t, `all-${s.at}`, s) : this.entry(t, job, `all-${s.who}-${s.at}`, s)];
+    }));
+  }
 
   changed(t, job) {
     const list = job.tasks.filter((x) => x.files?.length);
@@ -218,11 +327,22 @@ export class Board {
   // You talk to the lead only. On a task's page the message says which task it is about.
   composer(t, job) {
     const pad = this.pads.get(`say ${this.space}`), x = taskOf(job, this.view), mine = (m) => (x ? m.about === x.id : true);
-    const last = (job.talk ?? []).filter((m) => (m.from === "you" || m.to === "you") && mine(m)).at(-1); // the newest word between you
+    const last = (job.talk ?? []).filter((m) => (m.from === "you" || m.to === "you") && mine(m) && !m.settled && (m.unread || m.at > (job.ended ?? job.reports?.at(-1)?.at ?? 0)) && (m.reply || m.unread || m.from !== "you" || m.at > (job.planned ?? 0))).at(-1); // the newest word between you
     return v_flex().flex_none().px(14).pt(8).pb(14).gap(8)
       .when(Boolean(x), (el) => el.child(div().px(6).truncate().text_size(11.5).text_color(t.dim).child(`To the lead, about "${x?.title}"`)))
-      .when(Boolean(last), (el) => el.child(h_flex().id("last-word").px(6).gap(6).items_start().text_size(12).line_height("17px").child(div().flex_none().text_color(t.dim).child(`${this.who(job, last.from)}:`)).child(div().flex_1().min_w(0).whitespace_normal().text_color(last.from === "you" ? t.dim : t.foreground).child(clip(last.text, 180))).child(div().flex_none().text_color(t.dim).child(last.from === "you" ? "Sent" : age(Date.now() - last.at)))))
+      .when(Boolean(last), (el) => el.child(this.lastWord(t, job, last)))
       .when(Boolean(pad), (el) => el.child(pad.render(t, "say")));
+  }
+
+  // What you last wrote and what became of it, or the lead's newest word to you.
+  lastWord(t, job, m) {
+    const you = m.from === "you", to = (m.passed ?? []).map((id) => taskOf(job, id)?.title).filter(Boolean), all = this.open.has("last-word"), said = you ? m.reply : m.text;
+    const fate = !you ? null : m.unread ? "Not read yet: the lead looks when it is done with its current step" : !m.reply ? "The lead has it, and decides which tasks it changes" : to.length ? `Passed on to ${to.length === 1 ? `"${clip(to[0], 44)}"` : plural(to.length, "task")}` : "Kept by the lead, no running task changes";
+    return v_flex().id("last-word").px(8).py(6).gap(3).rounded(10).cursor_pointer().hover((h) => h.bg(t.hover)).on_click((_e, cx) => this.flip("last-word")(cx)).text_size(12).line_height("17px")
+      .when(you, (el) => el.child(h_flex().gap(8).items_start().child(div().w(34).flex_none().text_color(t.dim).child("You")).child(div().flex_1().min_w(0).whitespace_normal().text_color(t.muted).child(all ? m.text : clip(m.text.replace(/\s+/g, " "), 90))).child(div().flex_none().text_color(t.dim).child(age(Date.now() - m.at)))))
+      .when(Boolean(said), (el) => el.child(h_flex().gap(8).items_start().child(div().w(34).flex_none().text_color(t.dim).child("Lead")).child(div().flex_1().min_w(0).whitespace_normal().text_color(t.foreground).child(all ? said : clip(said, 160)))))
+      .when(Boolean(fate), (el) => el.child(h_flex().pl(42).gap(6).items_center().text_color(m.reply ? t.ansi2 : t.dim).child(ico(m.reply ? "check" : m.unread ? "queued" : "lead", 12)).child(div().flex_1().min_w(0).truncate().child(fate))))
+      .when(all && to.length > 1, (el) => el.children(to.map((x) => div().pl(60).truncate().text_color(t.dim).child(x))));
   }
 
   earlier(t) {
@@ -263,11 +383,14 @@ export class Board {
       .when(Boolean(job.report), (el) => el.child(this.report(t, job)))
       .when(!job.tasks.length && !job.report && !openQuestions(job).length, (el) => el.child(this.starting(t, job)))
       .when(planWaits(job), (el) => el.child(this.plan(t, job)))
-      .children(nowTasks(job).filter((y) => !planWaits(job) || y.status !== "queued").map((y, i, a) => this.task(t, job, y, i === a.length - 1)))
-      .when(!planWaits(job) && !job.report && Boolean(job.later?.length), (el) => el.child(div().flex_none().px(8).py(8).child(this.later(t, job))))
-      .when(Boolean(job.auto) && !job.report, (el) => el.child(h_flex().flex_none().px(8).gap(8).items_center().child(div().flex_1().text_size(12).text_color(t.dim).child("Later rounds start without asking.")).child(button(t, "ask-again", "Ask me each round", (cx) => cx.spawn(async (cx) => { await this.store.act(cx, "auto", "auto", this.space, { on: false }); }), { kind: "ghost" }))))
-      .children(this.rounds(t, job))
+      .when(job.tasks.length > 0 && !job.report && !planWaits(job) && !openQuestions(job).length, (el) => el.child(this.state(t, job)))
+      .children(this.decided(t, job))
+      .children(this.before(t, job))
+      .when(!planWaits(job) && Boolean(job.names?.[job.round ?? 1]), (el) => el.child(div().flex_none().px(8).pt(14).pb(3).whitespace_normal().text_size(13).line_height("19px").font_semibold().text_color(t.foreground).child(roundName(job))))
+      .children(this.flow(t, nowTasks(job).filter((y) => !planWaits(job) || y.status !== "queued"), (y, last) => this.task(t, job, y, last)))
+      .when(!planWaits(job) && !job.report && Boolean(job.later?.length), (el) => el.child(this.after(t, job)))
       .when(Boolean(past), (el) => el.child(past)));
+    if (job.report && job.later?.length) root.child(this.onward(t, job));
     // The lead's terminal is gone, so nothing moves the job on until its session is open again.
     if (job.lead.session && !liveStatus(job.lead.terminal) && Date.now() - job.started > 15000) return root.child(h_flex().flex_none().px(14).py(12).gap(10).items_center().border_t(1).border_color(t.border).child(div().flex_1().min_w(0).whitespace_normal().text_size(12.5).line_height("17px").text_color(t.muted).child(job.report ? "The lead's session is closed." : "The lead's session is closed, so this job is paused.")).child(button(t, "resume-lead", "Resume lead", () => resume(spaces().find((y) => y.active), "lead", "Lead"), { icon: "terminal" })));
     return root.child(this.composer(t, job));

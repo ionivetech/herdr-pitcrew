@@ -34,6 +34,13 @@ export const openQuestions = (job) => (job?.questions ?? []).filter((q) => !q.an
 export const leadQuestions = (job) => (job?.questions ?? []).filter((q) => !q.answer && q.to === "lead");
 // A long plan runs in rounds. What matters now: this round, and anything older that is not over.
 export const nowTasks = (job) => (job?.tasks ?? []).filter((x) => (x.round ?? 1) === (job.round ?? 1) || !x.ended);
+// A round goes by the name the plan gives it ("Wave 3"), and what comes next by the start of its line.
+export const jobName = (job) => job.title ?? firstLine(job.goal);
+export const roundName = (job, n = job.round ?? 1) => job.names?.[n] ?? `Round ${n}`;
+export const nextName = (job) => { const s = /^[^:：–—(]+/.exec(job?.later?.[0] ?? "")?.[0].trim(); return s && s.length <= 24 ? s : "Next round"; };
+// What the lead settled for a worker on its own judgement, this round: the person may see it differently.
+export const decisions = (job) => (job?.questions ?? []).filter((q) => q.by === "lead" && (q.basis ?? "own") === "own" && nowTasks(job).some((x) => x.id === q.from));
+export const reviewers = (job, round = job.round ?? 1) => job.tasks.filter((x) => x.role === "reviewer" && (x.round ?? 1) === round);
 export const planWaits = (job) => job?.plan === "proposed";
 export const taskOf = (job, id) => (job?.tasks ?? []).find((x) => x.id === id) ?? null;
 // A task with an open question needs the person, whatever its worker last reported.
@@ -61,10 +68,44 @@ export function needs(states) {
 export const KINDS = { read: { verb: "Read", now: "Reading", icon: "file" }, search: { verb: "Searched", now: "Searching", icon: "scout" }, edit: { verb: "Edited", now: "Editing", icon: "pencil" }, run: { verb: "Ran", now: "Running", icon: "terminal" }, note: { verb: "", icon: "bulb" }, };
 // `busy`: the step a worker is on right now ("Editing a.ts"), else one it finished ("Edited a.ts").
 export const stepLine = (s, busy) => { const k = KINDS[s?.kind] ?? KINDS.note; return s ? `${(busy && k.now) || k.verb} ${s.text}`.trim() : ""; };
-// The language a person writes in, from its small words; null when the text does not say.
-const ID = /\b(yang|dan|di|ke|dari|untuk|dengan|tidak|nggak|gak|aku|saya|kamu|ini|itu|agar|supaya|buat|buatkan|bisa|kalau|jadi|sudah|belum|tolong|perbaiki|tambah|tambahkan|ubah|pindahkan|hapus|halaman|jangan|juga|atau|pada|adalah|gimana|bagaimana|semua|lagi|ya)\b/gi;
-const EN = /\b(the|and|to|of|for|with|is|are|it|this|that|please|make|fix|add|move|when|should|not|from|on|in|a|an|we|you|its|all|yes)\b/gi;
-export function langOf(text) { const id = (text.match(ID) ?? []).length, en = (text.match(EN) ?? []).length; return id === en ? null : id > en ? "id" : "en"; }
+// How a round runs: each entry is what goes on at the same time. For tasks that started, that is what really overlapped; for the rest,
+// what will: a task waits for the ones it comes after, and workers in one repo take turns.
+export function stages(all) {
+  const ran = [], tasks = all.filter((x) => !x.started);
+  for (const x of all.filter((y) => y.started).sort((a, b) => a.started - b.started)) { const g = ran.at(-1); g?.every((y) => (y.ended ?? Infinity) > x.started) ? g.push(x) : ran.push([x]); }
+  const at = new Map(), out = [], here = new Set(tasks.map((x) => x.id));
+  for (const [i, x] of tasks.entries()) {
+    let n = Math.max(0, ...(x.after ?? []).filter((id) => here.has(id)).map((id) => (at.get(id) ?? -1) + 1));
+    while (x.role === "worker" && tasks.slice(0, i).some((y) => y.role === "worker" && y.repo === x.repo && at.get(y.id) === n)) n++;
+    at.set(x.id, n); (out[n] ??= []).push(x);
+  }
+  return [...ran, ...out.filter(Boolean)];
+}
+// Why a queued task has not started.
+export function waitsFor(job, x) {
+  const before = (x.after ?? []).map((id) => taskOf(job, id)).filter((y) => y && y.status !== "done"), turn = x.role === "worker" && job.tasks.find((y) => y !== x && y.role === "worker" && y.repo === x.repo && (y.status === "working" || (y.status === "queued" && job.tasks.indexOf(y) < job.tasks.indexOf(x))));
+  return before.length ? `Starts after "${before[0].title}"${before.length > 1 ? ` and ${before.length - 1} more` : ""}` : turn ? `Takes its turn in ${x.repo}` : "Starts as soon as there is room";
+}
+// Many small steps as a few readable lines: neighbours of one sort become one ("Read 6 files"), a failure and the step going on
+// now stand alone, and anything else (a question, a message) passes through. Works oldest or newest first.
+const SORT = { read: "look", search: "look", edit: "edit", run: "run" };
+export function chapters(list) {
+  const out = [];
+  for (const s of list) {
+    const sort = SORT[s.kind], last = out.at(-1);
+    if (!sort || s.ok === false || s.live) out.push(s);
+    else if (last?.sort === sort && last.who === s.who) last.steps.push(s);
+    else out.push({ sort, who: s.who, at: s.at, steps: [s] });
+  }
+  return out.map((g) => (g.sort && g.steps.length === 1 ? g.steps[0] : g));
+}
+export function chapterTitle({ sort, steps }) {
+  const of = (kind) => [...new Set(steps.filter((s) => s.kind === kind).map((s) => s.text))], name = (p) => p.slice(p.lastIndexOf("/") + 1);
+  if (sort === "run") return `Ran ${plural(steps.length, "command")}`;
+  if (sort === "edit") { const f = of("edit"); return `Edited ${f.length > 2 ? plural(f.length, "file") : f.map(name).join(" and ")}`; }
+  const r = of("read"), q = of("search").length, looked = q ? `searched ${q === 1 ? "once" : `${q} times`}` : "";
+  return !r.length ? cap(looked) : `Read ${r.length > 2 ? plural(r.length, "file") : r.map(name).join(" and ")}${q ? `, ${looked}` : ""}`;
+}
 // Everything that happened in a job, newest first: {at, who (a task id, "lead" or "you"), kind, text, out?, ok?, task?}.
 export function activity(job) {
   const out = [{ at: job.started, who: "you", kind: "say", text: job.goal }];
@@ -74,7 +115,8 @@ export function activity(job) {
     for (const s of x.steps ?? []) out.push({ ...s, who: x.id });
     if (x.ended) out.push({ at: x.ended, who: x.id, kind: x.status === "failed" ? "failed" : "done", text: x.summary?.result ?? cap(x.status) });
   }
-  for (const q of job.questions) { out.push({ at: q.at, who: q.from, kind: "ask", text: q.text }); if (q.answer) out.push({ at: q.answered, who: q.by ?? "you", kind: "say", to: q.from, text: q.answer }); }
+  for (const r of job.reports ?? []) out.push({ at: r.at, who: "lead", kind: "done", text: r.result });
+  for (const q of job.questions) { out.push({ at: q.at, who: q.from, kind: "ask", to: q.to ?? "you", open: !q.answer && q.to !== "lead", text: q.text, q }); if (q.answer) out.push({ at: q.answered, who: q.by ?? "you", kind: "say", to: q.from, text: q.answer, of: q.id }); }
   for (const m of job.talk ?? []) out.push({ at: m.at, who: m.from, kind: "say", to: m.to, text: m.text });
   if (job.report) out.push({ at: job.ended, who: "lead", kind: "done", text: job.report.result });
   return out.map((x, i) => [x, i]).sort(([a, i], [b, j]) => b.at - a.at || j - i).map(([x]) => x);
@@ -118,7 +160,7 @@ export function headline(job) {
   if (planWaits(job)) return "Plan waiting for you";
   const open = openQuestions(job).length;
   if (open) return `${open} waiting for you`;
-  if (job.report) return toAccept(job).length ? `${plural(toAccept(job).length, "task")} to accept` : "Finished";
+  if (job.report) return toAccept(job).length ? `${plural(toAccept(job).length, "task")} to accept` : job.later?.length ? `${nextName(job)} is next` : "Finished";
   if (c.working) return `${c.working} working`;
   return c.failed ? `${c.failed} failed` : "Getting started";
 }

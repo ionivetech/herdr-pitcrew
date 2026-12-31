@@ -99,12 +99,4 @@ export const SCENES = {
       { id: "t3", title: "Review the change", role: "reviewer", model: "opus", after: ["t2"], brief: "Read the change and open every link once.", steps: [{ kind: "read", text: "the change to 3 files", ms: 4000 }], summary: { result: "No blocking problems." } }],
     report: { result: "The section now has its own page, and every link works.", tests: "8 passed" },
   },
-  id: {
-    words: { look: "Aku lihat dulu proyeknya sebelum menyusun rencana.", plan: "Rencananya sudah siap. Silakan setujui di panel Crew.", start: "Siap. Worker mulai bekerja sekarang.", noted: "Aku catat, dan kuteruskan ke tugas yang terkait.", got: "Oke, itu kuperhitungkan.", choice: "Aku pilih" },
-    lead: {}, tasks: [
-      { id: "t1", title: "Cari bagian yang terdampak", role: "scout", model: "haiku", brief: "Daftar file yang perlu diubah dan apa saja yang menautkannya. Jangan ubah apa pun.", steps: [{ kind: "search", text: "setup, di docs", ms: 3000, out: "docs/index.md:3\ndocs/nav.json:2" }, { kind: "read", text: "docs/index.md", ms: 1500 }], summary: { result: "Ada dua file yang perlu diubah. Tidak ada bagian lain yang bergantung padanya." } },
-      { id: "t2", title: "Kerjakan perubahannya", role: "worker", model: "sonnet", after: ["t1"], brief: "Pindahkan isinya, perbarui menu, lalu cek semua tautan. Tanya dulu sebelum mematikan alamat lama.", steps: [{ ask: { text: "Apakah tautan lama ke bagian ini harus tetap berfungsi?", options: [{ label: "Ya, alihkan", note: "Bookmark lama tetap jalan", pick: true }, { label: "Tidak, tautan baru saja", note: "Perubahannya lebih kecil" }] } }, { kind: "edit", text: "docs/setup.md", ms: 3000, write: { "docs/setup.md": PLAIN_GUIDE } }, { kind: "edit", text: "docs/index.md", ms: 2000, write: { "docs/index.md": INDEX } }, { kind: "edit", text: "docs/nav.json", ms: 2000, write: { "docs/nav.json": NAV } }, { kind: "run", text: "npm test", ms: 2500, ok: true, out: "8 links checked\n8 passed" }], summary: { result: "Bagian itu sudah punya halaman sendiri, dan tautan lama mengikuti pilihanmu.", why: "File menu sudah mendukung pengalihan, jadi tidak perlu kode baru.", tests: "8 lolos" } },
-      { id: "t3", title: "Periksa perubahannya", role: "reviewer", model: "opus", after: ["t2"], brief: "Baca perubahannya dan buka setiap tautan sekali.", steps: [{ kind: "read", text: "perubahan di 3 file", ms: 4000 }], summary: { result: "Tidak ada masalah yang menghambat." } }],
-    report: { result: "Bagian itu sekarang punya halaman sendiri, dan semua tautan berfungsi.", tests: "8 lolos" },
-  },
 };

@@ -35,10 +35,9 @@ try {
   fs.writeFileSync(path.join(repo, ".env"), "A=1\n"); c.files("s1", { id: "t2" }); assert.equal(job().tasks[1].hidden, 1); assert.equal(job().tasks[1].files.length, 3, "a secret file is counted, not listed");
   c.task("s1", { id: "t2", status: "done" }); fs.writeFileSync(path.join(repo, "later"), "x\n"); c.files("s1", { id: "t2" }); assert.equal(job().tasks[1].files.length, 3, "later work is not this task's");
   assert.equal(m.toAccept(job()).length, 1); c.accept("s1", { ids: ["t2"], on: true }); assert.equal(m.toAccept(job()).length, 0); assert.equal(m.repos(job()).length, 1);
-  c.say("s1", { to: "lead", text: "tolong jangan ubah yang ini" }, () => {}); c.reply("s1", { from: "lead", text: "Baik" }); assert.equal(job().lang, "id"); assert.deepEqual(job().talk.map((x) => x.from), ["you", "lead"]);
-  assert.deepEqual([m.langOf("Move the guide to its own page"), m.langOf("Pindahkan panduan ke halaman sendiri"), m.langOf("README")], ["en", "id", null]);
+  c.say("s1", { to: "lead", text: "tolong jangan ubah yang ini" }, () => {}); c.reply("s1", { from: "lead", text: "Baik" }); assert.deepEqual(job().talk.map((x) => x.from), ["you", "lead"]);
   const feed = m.activity(job()); assert.ok(feed.every((x, i) => !i || feed[i - 1].at >= x.at)); assert.ok(feed.some((x) => x.text === "X" && x.who === "you"));
-  c.job("s1", { goal: "Tolong buat panduan ini", terminal: "t1" }); assert.equal(state().jobs.at(-2).tasks[0].steps, undefined); c.plan("s1", { tasks: [] }); c.approve("s1", {}, (...a) => sent.push(a)); assert.match(sent.at(-1)[1], /disetujui/);
+  c.job("s1", { goal: "Tolong buat panduan ini", terminal: "t1" }); assert.equal(state().jobs.at(-2).tasks[0].steps, undefined); c.plan("s1", { tasks: [] }); c.approve("s1", {}, (...a) => sent.push(a)); assert.match(sent.at(-1)[1], /approved/);
   const now = Date.now(), old = { started: now - 20 * 86400e3 };
   assert.equal(m.prune([old, old], now).length, 1); assert.equal(m.prune(Array(30).fill({ started: now }), now).length, 20);
   fs.writeFileSync(path.join(home, "data/crew/s2.json"), "{broken"); assert.throws(() => c.job("s2", { goal: "x" })); assert.equal(fs.readFileSync(path.join(home, "data/crew/s2.json"), "utf8"), "{broken", "an unreadable file is left alone");
@@ -48,5 +47,11 @@ try {
   assert.deepEqual(list.map((x) => x.now ?? x.id), ["", "Opus 5.6", "Sonnet 4.6", "", "claude-opus-5-6", "claude-opus-5-5", "claude-sonnet-5"], "newest first, and your own settings decide what an alias means");
   assert.deepEqual([m.repoState("## main...origin/main [ahead 2, behind 1]\n M a\n?? b\n"), m.repoState("## main\n"), m.repoState("")], [{ changed: 2, ahead: 2 }, { changed: 0, ahead: 0 }, null]);
   assert.deepEqual([m.agentState("working", 5 * 60e3), m.agentState("done", 0), m.agentState("done", 7200e3), m.agentState("idle", null)], ["Working for 5m", "Just finished", "Finished 2h ago", "Idle"]);
+  const W = (id, repo, after = [], role = "worker") => ({ id, repo, after, role, status: "queued", title: id });
+  assert.deepEqual(m.stages([W("t1", "a"), W("t2", "b"), W("t3", "a"), W("t4", "b", ["t3"]), W("t5", "a", ["t1", "t2", "t3", "t4"], "reviewer")]).map((s) => s.map((x) => x.id)), [["t1", "t2"], ["t3"], ["t4"], ["t5"]], "side by side in different repos, by turns in one");
+  assert.deepEqual(m.stages([{ ...W("t1", "a"), started: 1, ended: 5 }, { ...W("t2", "a"), started: 6 }, { ...W("t3", "b"), started: 7 }, W("t4", "a", ["t2"])]).map((s) => s.map((x) => x.id)), [["t1"], ["t2", "t3"], ["t4"]], "what started shows what really overlapped");
+  assert.match(m.waitsFor({ tasks: [W("t1", "a"), W("t2", "a")] }, { ...W("t2", "a") }), /turn in a|room/);
+  const R = (kind, text, more) => ({ kind, text, ...more }), story = m.chapters([R("read", "a/x.js"), R("read", "y.js"), R("search", "foo"), R("read", "z.js"), R("run", "npm test", { ok: false }), R("edit", "a/x.js"), R("edit", "a/x.js"), { q: 1 }, R("run", "npm test")]);
+  assert.deepEqual(story.map((x) => (x.sort ? m.chapterTitle(x) : x.text ?? "q")), ["Read 3 files, searched once", "npm test", "Edited x.js", "q", "npm test"], "small steps fold, a failure and a question stand alone");
   console.log("crew tests passed");
 } finally { fs.rmSync(home, { recursive: true, force: true }); }

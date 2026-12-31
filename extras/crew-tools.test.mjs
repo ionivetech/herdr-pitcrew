@@ -21,7 +21,7 @@ const job = () => current(load("s1")), nap = (ms) => new Promise((r) => setTimeo
 setTimeout(() => { console.error("the test hangs"); mcp.kill(); process.exit(1); }, 50000).unref();
 const never = () => { throw new Error("nothing may be typed into a waiting agent's terminal"); };
 try {
-  assert.deepEqual((await rpc("tools/list")).tools.map((x) => x.name), ["plan", "wait", "ask", "answer", "fix", "report"]);
+  assert.deepEqual((await rpc("tools/list")).tools.map((x) => x.name), ["plan", "wait", "ask", "answer", "tell", "fix", "report"]);
   assert.match(await tool("report", {}), /ERR missing: result/);
   assert.match(await tool("plan", { tasks: [{ title: "x", brief: "x", role: "worker", folder: home }] }), /not a git repo/);
   const tasks = [{ title: "find", brief: "b", role: "scout" }, { title: "one", brief: "b", role: "worker", after: [1] }, { title: "two", brief: "b", role: "worker", after: [1] }, { title: "other repo", brief: "b", role: "worker", folder: B, after: [1] }, { title: "check", brief: "b", role: "reviewer", after: [2, 3, 4] }];
@@ -43,11 +43,25 @@ try {
   c.task("s1", { id: "t6", status: "working" }); const member = spawn(process.execPath, [path.join(mods, "tools.mjs"), "s1", "t6"], { env: process.env, stdio: ["pipe", "pipe", "inherit"] }); let got = "";
   member.stdout.on("data", (d) => { got += d; }); member.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "ask", arguments: { question: "Old or new?" } } })}\n`);
   assert.match(await tool("wait", {}), /t6 "look" asks you:\nOld or new\?/); assert.equal(m.openQuestions(job()).length, 0); assert.match(await tool("report", { result: "x" }), /ERR .*still busy/);
-  out = tool("answer", { task: "t6", text: "New" }); while (!/New/.test(got)) await nap(50); member.kill(); c.task("s1", { id: "t6", status: "done", summary: { result: "ok" } }); assert.match(await out, /t6\. look/); assert.equal(job().questions[0].by, "lead");
+  out = tool("answer", { task: "t6", text: "New", basis: "own" }); while (!/New/.test(got)) await nap(50); member.kill(); c.task("s1", { id: "t6", status: "done", summary: { result: "ok" } }); assert.match(await out, /t6\. look/); assert.equal(job().questions[0].by, "lead"); assert.equal(m.decisions(job()).length, 1, "its own judgement is shown to the person");
   assert.match(await tool("wait", {}), /Nothing new/);
   const asked = job().questions.length;
   out = tool("ask", { question: "Which?", task: "t6" }); while (!job().questions[asked] || !job().waits?.lead) await nap(50); c.answer("s1", { id: job().questions[asked].id, text: "mail a@b.co" }, never);
   assert.equal(await out, "mail a@b.co"); assert.equal(job().questions[asked].answer, "mail [email]"); assert.equal(job().questions[asked].about, "t6"); assert.equal(job().questions[asked].raw, undefined);
+  // A reviewer has to say what it checked for security, and its findings reach the lead.
+  c.task("s1", { id: "t5", status: "working" }); c.task("s1", { id: "t6", status: "done" }); const rev = spawn(process.execPath, [path.join(mods, "tools.mjs"), "s1", "t5"], { env: process.env, stdio: ["pipe", "pipe", "inherit"] }); let heard = "";
+  rev.stdout.on("data", (d) => { heard += d; }); const done = (a) => rev.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "done", arguments: a } })}\n`);
+  done({ result: "Read" }); while (!/missing: security/.test(heard)) await nap(50); done({ result: "Read", security: "Checked paths", findings: [{ level: "high", text: "Path escapes", where: "a.js:3" }] }); while (!/Recorded/.test(heard)) await nap(50); rev.kill();
+  assert.match(await tool("wait", {}), /security: Checked paths\n   high: Path escapes \(a\.js:3\)/);
+  // Reported with more in the plan: one click goes on, in the same session or, when that is closed, in the resumed one.
+  await tool("report", { result: "Wave 1 is in", next: ["Wave 2: limits"] }); assert.equal(m.nextName(job()), "Wave 2"); assert.equal(m.headline(job()).includes("Wave 2") || m.toAccept(job()).length > 0, true);
+  const typed = []; c.lead("s1", { terminal: "L" }); c.next("s1", {}, (...a) => typed.push(a)); assert.match(typed[0][1], /next part only: Wave 2: limits/); assert.equal(job().report, undefined); assert.equal(job().reports[0].result, "Wave 1 is in");
+  assert.throws(() => c.next("s1", {}, never), /nothing is left/); await tool("report", { result: "y", next: ["Wave 3"] }); c.next("s1", { closed: true, all: true }, never); assert.match(job().lead.pending, /everything[\s\S]*Wave 3/); assert.equal(job().auto, true);
+  // What the person adds halfway: running agents hear it now, waiting ones find it in their brief, and the person sees where it went.
+  c.plan("s1", { tasks: [{ id: "t8", title: "now", brief: "b", role: "worker" }, { id: "t9", title: "later", brief: "b", role: "worker", after: ["t8"] }], add: true, auto: true }); c.task("s1", { id: "t8", status: "working", terminal: "T8" });
+  c.say("s1", { to: "lead", text: "keep it tidy" }, () => {}); const passed = []; c.tell("s1", { reply: "Both get it", tasks: ["t8", "t9"], text: "Keep it tidy" }, (...a) => passed.push(a));
+  assert.deepEqual(passed, [["T8", "Keep it tidy"]]); assert.match(m.taskOf(job(), "t9").brief, /^b\n\nAlso, from the person: Keep it tidy$/); assert.deepEqual(job().talk.find((x) => x.text === "keep it tidy").passed, ["t8", "t9"]);
+  assert.throws(() => c.tell("s1", { reply: "x", tasks: ["t1"], text: "y" }, never), /finished: use "fix"/); assert.throws(() => c.tell("s1", { reply: "x", tasks: ["t8"] }, never), /what to pass on/);
   // The hook: a follow-up reopens a finished task, steps are noted, and a silent end is reminded once.
   const hook = (e) => execFileSync(process.execPath, [path.join(mods, "hook.mjs"), "s1", "t2", path.join(home, "data/crew")], { input: JSON.stringify({ session_id: "S", cwd: A, ...e }), encoding: "utf8" }), t2 = () => job().tasks[1];
   c.task("s1", { id: "t2", session: "S" }); hook({ hook_event_name: "UserPromptSubmit" }); assert.equal(t2().status, "working");

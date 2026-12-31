@@ -60,7 +60,7 @@ export class Side {
     return agents().filter((a) => a.status === "done").flatMap((a) => {
       const space = all.find((s) => s.id === a.space), job = known.has(a.address) ? this.store.job(a.space) : null;
       if (!space || (known.has(a.address) && !(job?.report && job.lead.terminal === a.address))) return []; // a lead that waits for its crew is not finished
-      return [{ a, space, job, title: job ? firstLine(job.goal) : titleOf(a) }];
+      return [{ a, space, job, title: job ? jobName(job) : titleOf(a) }];
     }).sort((x, y) => (y.a.since ?? 0) - (x.a.since ?? 0));
   }
   // An inbox line: its mark, what it is, where, and when.

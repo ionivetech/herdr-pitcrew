@@ -2,9 +2,9 @@
 //   node agent.mjs <space> <who> [delay ms]     who: "lead" or a task id; its script is in scenes.mjs
 import fs from "fs"; import path from "path"; import readline from "readline"; import { execFileSync } from "child_process";
 import { commands, update } from "../../mods/crew/crew.mjs";
-import { langOf, openQuestions, stepLine, taskOf } from "../../mods/crew/model.js";
+import { openQuestions, stepLine, taskOf } from "../../mods/crew/model.js";
 import { SCENES } from "./scenes.mjs";
-const [space, who, asked, goal] = process.argv.slice(2), scene = asked === "custom" ? langOf(goal) ?? "en" : asked, S = SCENES[scene], me = who === "lead" ? S.lead : S.tasks.find((x) => x.id === who);
+const [space, who, asked, goal] = process.argv.slice(2), scene = asked === "custom" ? "en" : asked, S = SCENES[scene], me = who === "lead" ? S.lead : S.tasks.find((x) => x.id === who);
 const wait = (ms) => new Promise((r) => setTimeout(r, ms)), job = () => { const j = update(space, (_s, j) => structuredClone(j)); if (mine && j?.id !== mine) process.exit(0); return j; }; // a newer job took over
 let mine = null;
 const status = (s) => process.stdout.write(`\x1b]7501;state=${s}:app=claude-code\x07`);
@@ -27,9 +27,9 @@ status("idle"); prompt();
 let lines = [], timer;
 readline.createInterface({ input: process.stdin }).on("line", (raw) => { lines.push(raw); clearTimeout(timer); timer = setTimeout(() => { const text = lines.join("\n").replace(/\x1b\[20[01]~/g, "").trim(); lines = []; if (text) heard(text); }, 150); });
 async function heard(text) {
-  if (who === "lead" && /^(Plan approved|Rencana disetujui)/.test(text)) { status("working"); say(W.start); commands.lead(space, { now: "Waiting for the workers" }); status("idle"); return prompt(); }
+  if (who === "lead" && /^Plan approved/.test(text)) { status("working"); say(W.start); commands.lead(space, { now: "Waiting for the workers" }); status("idle"); return prompt(); }
   status("working"); await wait(1200);
-  const w = SCENES[langOf(text) ?? (S.words ? scene : "en")].words, reply = who === "lead" ? w.noted : w.got; // in the language of the message
+  const w = SCENES.en.words, reply = who === "lead" ? w.noted : w.got;
   commands.reply(space, { from: who, text: reply }); say(reply); status("idle"); prompt();
 }
 
