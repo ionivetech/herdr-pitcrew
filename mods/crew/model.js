@@ -1,0 +1,106 @@
+// Pure logic, shared by the panel, the CLI and the tests: no Herdr imports here.
+export const ROLES = ["lead", "scout", "worker", "reviewer"];
+export const ROLE_INFO = {
+  lead: { name: "Lead", does: "Plans the work, splits it, reads the summaries" },
+  scout: { name: "Scout", does: "Finds code and reads logs, never edits" },
+  worker: { name: "Worker", does: "Makes one clear change and checks it" },
+  reviewer: { name: "Reviewer", does: "Reads the final diff when a change is risky" },
+};
+export const DEFAULT_ROLES = {
+  lead: { agent: "claude", model: "opus" }, scout: { agent: "claude", model: "haiku" },
+  worker: { agent: "claude", model: "sonnet" }, reviewer: { agent: "claude", model: "opus" },
+};
+export const AT_ONCE = 3, MOST = 8; // agents running at the same time in one job
+export const KEEP_JOBS = 20, KEEP_MS = 14 * 86400e3;
+
+export function parse(text) {
+  try { const s = JSON.parse(text); return s && Array.isArray(s.jobs) ? s : null; } catch { return null; }
+}
+export const current = (s) => s?.jobs?.[s.jobs.length - 1] ?? null;
+// The newest job always stays; older ones go after 20 jobs or 14 days.
+export const prune = (jobs, now) => jobs.slice(-KEEP_JOBS).filter((j, i, a) => i === a.length - 1 || now - (j.ended ?? j.started) < KEEP_MS);
+export const openQuestions = (job) => (job?.questions ?? []).filter((q) => !q.answer);
+export const planWaits = (job) => job?.plan === "proposed";
+export const taskOf = (job, id) => (job?.tasks ?? []).find((x) => x.id === id) ?? null;
+// A task with an open question needs the person, whatever its worker last reported.
+export const taskState = (job, task) => (openQuestions(job).some((q) => q.from === task.id) ? "blocked" : task.status);
+export function counts(job) {
+  const c = { total: 0, done: 0, working: 0, blocked: 0, queued: 0, failed: 0 };
+  for (const x of job?.tasks ?? []) { c.total++; c[taskState(job, x)]++; }
+  return c;
+}
+export const changes = (job) => (job?.tasks ?? []).reduce((a, x) => ({ add: a.add + (x.add ?? 0), del: a.del + (x.del ?? 0) }), { add: 0, del: 0 });
+export const tokens = (job) => (job?.lead?.tokens ?? 0) + (job?.tasks ?? []).reduce((n, x) => n + (x.tokens ?? 0), 0);
+
+// Everything waiting for the person, oldest first. `states`: {spaceId: state}.
+export function needs(states) {
+  const out = [];
+  for (const [space, s] of Object.entries(states)) {
+    const job = current(s);
+    if (!job) continue;
+    if (planWaits(job)) out.push({ kind: "plan", space, at: job.planned ?? job.started, text: `Plan ready: ${plural(job.tasks.filter((x) => x.status === "queued").length, "task")}`, role: "lead" });
+    for (const q of openQuestions(job)) out.push({ kind: "question", space, at: q.at, text: q.text, q, role: taskOf(job, q.from)?.role ?? "lead" });
+  }
+  return out.sort((a, b) => a.at - b.at);
+}
+// What a worker did, in its own order. `icon` is a file in icons/.
+export const KINDS = { read: { verb: "Read", now: "Reading", icon: "file" }, search: { verb: "Searched", now: "Searching", icon: "scout" }, edit: { verb: "Edited", now: "Editing", icon: "pencil" }, run: { verb: "Ran", now: "Running", icon: "terminal" }, note: { verb: "", icon: "bulb" }, };
+// `busy`: the step a worker is on right now ("Editing a.ts"), else one it finished ("Edited a.ts").
+export const stepLine = (s, busy) => { const k = KINDS[s?.kind] ?? KINDS.note; return s ? `${(busy && k.now) || k.verb} ${s.text}`.trim() : ""; };
+// The language a person writes in, from its small words; null when the text does not say.
+const ID = /\b(yang|dan|di|ke|dari|untuk|dengan|tidak|nggak|gak|aku|saya|kamu|ini|itu|agar|supaya|buat|buatkan|bisa|kalau|jadi|sudah|belum|tolong|perbaiki|tambah|tambahkan|ubah|pindahkan|hapus|halaman|jangan|juga|atau|pada|adalah|gimana|bagaimana|semua|lagi|ya)\b/gi;
+const EN = /\b(the|and|to|of|for|with|is|are|it|this|that|please|make|fix|add|move|when|should|not|from|on|in|a|an|we|you|its|all|yes)\b/gi;
+export function langOf(text) { const id = (text.match(ID) ?? []).length, en = (text.match(EN) ?? []).length; return id === en ? null : id > en ? "id" : "en"; }
+// Everything that happened in a job, newest first: {at, who (a task id, "lead" or "you"), kind, text, out?, ok?, task?}.
+export function activity(job) {
+  const out = [{ at: job.started, who: "you", kind: "say", text: job.goal }];
+  if (job.planned) out.push({ at: job.planned, who: "lead", kind: "plan", text: `Planned ${plural(job.tasks.length, "task")}` });
+  if (job.approved) out.push({ at: job.approved, who: "you", kind: "yes", text: "Approved the plan" });
+  for (const x of job.tasks) {
+    for (const s of x.steps ?? []) out.push({ ...s, who: x.id });
+    if (x.ended) out.push({ at: x.ended, who: x.id, kind: x.status === "failed" ? "failed" : "done", text: x.summary?.result ?? cap(x.status) });
+  }
+  for (const q of job.questions) { out.push({ at: q.at, who: q.from, kind: "ask", text: q.text }); if (q.answer) out.push({ at: q.answered, who: "you", kind: "say", to: q.from, text: q.answer }); }
+  for (const m of job.talk ?? []) out.push({ at: m.at, who: m.from, kind: "say", to: m.to, text: m.text });
+  if (job.report) out.push({ at: job.ended, who: "lead", kind: "done", text: job.report.result });
+  return out.map((x, i) => [x, i]).sort(([a, i], [b, j]) => b.at - a.at || j - i).map(([x]) => x);
+}
+// A long goal is known by its first line.
+export const firstLine = (s) => s.split("\n", 1)[0];
+// Only workers change anything, so only their tasks wait for you to accept them.
+export const toAccept = (job) => (job?.tasks ?? []).filter((x) => x.role === "worker" && x.status === "done" && !x.accepted);
+// The repos a job changed, one entry each: [{root, repo, add, del, tasks}].
+export function repos(job) {
+  const out = new Map();
+  for (const x of job?.tasks ?? []) if (x.files?.length) { const r = out.get(x.root) ?? { root: x.root, repo: x.repo, add: 0, del: 0, tasks: [] }; r.add += x.add; r.del += x.del; r.tasks.push(x); out.set(x.root, r); }
+  return [...out.values()];
+}
+export function clock(ms) { const d = new Date(ms), p = (n) => String(n).padStart(2, "0"); return `${p(d.getHours())}:${p(d.getMinutes())}`; }
+export const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
+// Command output can carry secrets and personal data; they are masked before anything is saved. Same rules as Sidekick's.
+export function mask(text) {
+  return String(text ?? "")
+    .replace(/-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?(-----END [A-Z ]*PRIVATE KEY-----|$)/g, "[private key masked]")
+    .replace(/\b(Bearer|Basic)\s+[A-Za-z0-9._~+\/=-]{8,}/g, "$1 ***")
+    .replace(/\b(eyJ[\w-]{8,}\.[\w-]+\.[\w-]+|sk-[\w-]{12,}|gh[pousr]_\w{20,}|AKIA[0-9A-Z]{16}|xox[abpr]-[\w-]{10,})/g, "***")
+    .replace(/(:\/\/)[^/@\s:]+:[^/@\s]+@/g, "$1***@")
+    .replace(/((?:authorization|token|secret|passw(?:or)?d|pwd|api[-_]?key|cookie|session(?:[-_]?id)?|signature|private[-_]?key)[\w-]*["']?\s*[:=]\s*["']?)(?!\*\*\*|Bearer |Basic |\{\{|\$)[^\s"'&,;]+/gi, "$1***")
+    .replace(/\b[\w.+-]+@[\w-]+\.[\w.-]+\b/g, "[email]")
+    .replace(/(?<![\w.])(\+\d[\d -]{8,16}\d|\d{10,17})(?![\w.])/g, "[number]");
+}
+export function headline(job) {
+  if (!job) return null;
+  const c = counts(job);
+  if (planWaits(job)) return "Plan waiting for you";
+  const open = openQuestions(job).length;
+  if (open) return `${open} waiting for you`;
+  if (job.report) return toAccept(job).length ? `${plural(toAccept(job).length, "task")} to accept` : "Finished";
+  if (c.working) return `${c.working} working`;
+  return c.failed ? `${c.failed} failed` : "Getting started";
+}
+export function age(ms) {
+  const m = Math.floor(Math.max(0, ms) / 60000);
+  return m < 1 ? "now" : m < 60 ? `${m}m` : m < 1440 ? `${Math.floor(m / 60)}h` : `${Math.floor(m / 1440)}d`;
+}
+export const short = (n) => (n < 1000 ? String(n) : n < 1e6 ? `${Math.round(n / 1000)}k` : `${(n / 1e6).toFixed(1)}M`);
+export const cap = (s) => (s ? s[0].toUpperCase() + s.slice(1) : "");

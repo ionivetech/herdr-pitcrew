@@ -3,6 +3,7 @@
     "alt-shift-o": "mod.open:quick-open",
     "alt-shift-s": "mod.open:scratch",
     "alt-shift-p": "mod.open:projects",
+    "alt-shift-c": "tabs-graph.panel-crew",
     "alt-shift-g": "tabs-graph.panel-graph",
     "alt-shift-e": "tabs-graph.panel-editor",
     "alt-shift-r": "tabs-graph.panel-dev",

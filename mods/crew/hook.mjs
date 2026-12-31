@@ -1,0 +1,42 @@
+#!/usr/bin/env node
+// Claude Code calls this on each tool use and at the end of a turn: hook.mjs <space> <who> <crew data folder>, the event as JSON on stdin.
+// It writes the steps you see in Crew. Nothing here reaches the model, except one reminder when a task ends without a result.
+import fs from "fs"; import path from "path";
+import { current, openQuestions, taskOf } from "./model.js";
+
+const [space, who, data] = process.argv.slice(2);
+process.env.HERDR_APP_HOME = path.resolve(data, "../.."); // a hook does not always get the terminal's own environment
+const { commands, load } = await import("./crew.mjs");
+const e = JSON.parse(fs.readFileSync(0, "utf8")), i = e.tool_input ?? {}, lead = who === "lead";
+const job = current(load(space)), me = lead ? job?.lead : taskOf(job, who);
+if (!me || (me.session && e.session_id && e.session_id !== me.session && e.hook_event_name !== "SessionStart")) process.exit(0); // another session, or a job that is gone
+const rel = (p) => { const r = path.relative(e.cwd ?? "", p ?? ""); return r && !r.startsWith("..") ? r : p ?? ""; };
+const STEP = { Read: () => ["read", rel(i.file_path)], Grep: () => ["search", `${i.pattern}${i.path ? ` in ${rel(i.path)}` : ""}`], Glob: () => ["search", i.pattern], Edit: () => ["edit", rel(i.file_path)], Write: () => ["edit", rel(i.file_path)], NotebookEdit: () => ["edit", rel(i.notebook_path)], Bash: () => ["run", (/\n/.test(String(i.command ?? "").trim()) && i.description) || String(i.command ?? "").replace(/^rtk (proxy )?/, "")], WebSearch: () => ["search", `the web for ${i.query}`], WebFetch: () => ["read", i.url], Skill: () => ["read", `the ${i.skill} skill`], ToolSearch: () => null };
+const tail = (s) => String(s ?? "").trim().split("\n").slice(-12).join("\n").slice(-600);
+
+// Tokens this session added (input, cache writes and output, each message once); what was read back from the cache is kept apart.
+function usage(file) {
+  const seen = new Map();
+  try { for (const l of fs.readFileSync(file, "utf8").split("\n")) { if (!l.includes('"usage"')) continue; try { const m = JSON.parse(l).message; if (m?.usage) seen.set(m.id, m.usage); } catch {} } } catch { return {}; }
+  let tokens = 0, cached = 0;
+  for (const u of seen.values()) { tokens += (u.input_tokens ?? 0) + (u.cache_creation_input_tokens ?? 0) + (u.output_tokens ?? 0); cached += u.cache_read_input_tokens ?? 0; }
+  return seen.size ? { tokens, cached } : {};
+}
+
+const name = e.tool_name ?? "";
+if (e.hook_event_name === "SessionStart") { if (e.session_id && e.session_id !== me.session) lead ? commands.lead(space, { session: e.session_id }) : commands.task(space, { id: who, session: e.session_id }); }
+else if (e.hook_event_name === "UserPromptSubmit") { if (!lead && me.status === "done") commands.task(space, { id: who, status: "working" }); } // you asked for a fix
+else if (e.hook_event_name === "Stop") {
+  const used = usage(e.transcript_path);
+  if (lead) commands.lead(space, used);
+  else if (me.status !== "working" || openQuestions(job).some((q) => q.from === who)) commands.task(space, { id: who, ...used });
+  else if (!e.stop_hook_active && !me.summary) console.log(JSON.stringify({ decision: "block", reason: 'Call the crew tool "done" with a short result.' }));
+  else commands.task(space, { id: who, ...used, status: "done", summary: me.summary ?? { result: String(e.last_assistant_message ?? "Finished without a result.").slice(0, 600) } });
+} else if (name && !name.startsWith("mcp__crew__")) {
+  const made = STEP[name] ? STEP[name]() : ["run", name.replace(/^mcp__/, "").replaceAll("__", " ")];
+  if (made) {
+    const [kind, text] = made, end = e.hook_event_name !== "PreToolUse", failed = e.hook_event_name === "PostToolUseFailure", r = e.tool_response;
+    if (lead) commands.lead(space, { step: { kind, text } });
+    else commands.step(space, { id: who, key: e.tool_use_id, kind, text, end, ...(failed ? { ok: false, out: tail(e.error) } : end && kind === "run" ? { ok: true, out: tail(typeof r === "string" ? r : [r?.stdout, r?.stderr].filter(Boolean).join("\n")) } : {}) });
+  }
+}

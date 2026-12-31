@@ -2,7 +2,7 @@
 
 ## See what your agent changed, check it, fix it and commit, without leaving Herdr.
 
-Sidekick is one Herdr layout and thirteen small mods that sit beside your agents. A right panel holds Git, an Explorer, a Dev panel, Notes and an OpenAPI reader, and any of them opens full size as a tab. You read what the agent changed, run the checks, fix a line and commit without leaving the window.
+Sidekick is one Herdr layout and fourteen small mods that sit beside your agents. A right panel holds Crew, Git, an Explorer, a Dev panel, Notes and an OpenAPI reader, and any of them opens full size as a tab. You read what the agent changed, run the checks, fix a line and commit without leaving the window.
 
 It is not an IDE. It covers what a session with an agent needs: see the change, check it, make a small fix, commit. If you write most of your code by hand, keep your editor open.
 
@@ -44,6 +44,7 @@ Click a picture for what it does. The status bar also shows your [Claude and Cod
 | Feature | In short | Mod ID |
 |---|---|---|
 | [Space switcher](#space-switcher) | Open spaces, pinned and recent folders in one list | `projects` |
+| [Crew](#crew) | A lead that plans a job and runs workers; you approve, answer and review | `crew` |
 | [Git](#git) | Changes, history graph, diffs with changed words, compare with a branch, review agent changes | `git-panel` |
 | [Explorer and editor](#explorer-and-editor) | File tree, file tabs with find, outline and blame, project search | `code-editor` |
 | [Dev](#dev) | Scripts to run, ports in use, checker problems | `devtools` |
@@ -66,6 +67,21 @@ Keys below are the macOS ones. On Windows and Linux, see [Shortcuts](#shortcuts)
 **Every project, one key away.** <kbd>⌘</kbd><kbd>E</kbd> lists pinned folders, open spaces and recent repos with their branch. Type to filter, or paste a path to open it.
 
 ![The space switcher over the terminal, with pinned, open and recent projects](docs/screenshots/02-space-switcher.png)
+
+### Crew
+
+**One lead, a crew of workers, one place to answer them.** <kbd>⌘</kbd><kbd>⇧</kbd><kbd>C</kbd> opens the panel. Describe a job and a lead plans it; opening a space never starts one.
+
+![Crew: what needs you and every space on the left, the lead's terminal, and a worker's question on the right](docs/screenshots/15-crew.png)
+
+- **Sidebar:** what needs you comes first and can be answered in place. Below it, every space with its lead, tasks, progress and changed lines.
+- **You decide:** approve the plan, answer questions, message any agent. Every task has its own page with the brief, the result, its files (read from git) and each step.
+- **Part of the rest:** a task's changes open in Git's diff and review, Commit… fills the commit box of the right repo, and what is left can go to Notes.
+- **Real sessions:** each job gets a new Claude Code session for its lead and one for each task. Your own settings, hooks and permission mode stay in force. Resume opens them again, for as long as Claude Code keeps its transcripts (30 days by default).
+- **Agents and models:** a model for lead, scout, worker and reviewer, and how many agents run at once (3 by default, up to 8). Two workers never change the same repo at the same time. Agents are told not to commit or push.
+- **Long prompts:** many lines, files, and pasted or dropped images.
+
+**When it pays off.** Every session first reads your own setup (instructions, skills, tools), and a job has at least two sessions. For a small change, one normal session is cheaper. Crew is for jobs with several parts or several repos. Savings have not been measured yet.
 
 ### Git
 
@@ -152,6 +168,7 @@ The panel lists the spec; **API Client** opens the HTTP client, **Try it** opens
 | Notes: checked items | Draft commit message | Git commit box |
 | Editor: on a route such as `/users/:id` | Find in API Specs | API panel, filtered |
 | API endpoint · a port in Dev | Try it · Test | API Client |
+| Crew: a task's files · Commit… · what is left | opens | Git diff and review · Git commit box · Notes |
 | Dev `.env` choice | follows both ways | API Client |
 | API Client: nothing listening | Open Dev tasks | Dev panel |
 
@@ -204,6 +221,7 @@ Both scripts copy `mods/` and `layouts/` into your Herdr folder (`~/.config/herd
 | ⌘⇧F | Alt+Shift+F | Find in project |
 | ⌘⇧P | Herdr's own | Command palette (bound to `app.palette` in `keys.json`) |
 | ⌘↵ · ⌥⌘N · ⌥⌘E | Ctrl+Enter · Alt+N · Alt+E | API Client: send · new · environments |
+| ⌘⇧C | Alt+Shift+C | Crew panel (press again to close) |
 | ⌘⇧G · ⌘⇧E · ⌘⇧R · ⌘⇧N · ⌘⇧A | Alt+Shift+G · E · R · N · A | Git · Explorer · Dev · Notes · API panel (press again to close) |
 | ⌥⌘B | Alt+Shift+B | Show or hide the right panel |
 | ⌘1…9 / ⌃1…9 | Alt+1…9 / Ctrl+1…9 | Go to space / tab |
@@ -224,6 +242,7 @@ Hints inside the panels read your `keys.json`, so they show your own keys if you
 - **Herdr** desktop app on macOS, Linux or Windows. Built with herdr-app 0.1.21.
 - **git** for the Git panel, history and blame.
 - **Windows:** [Git for Windows](https://git-scm.com/download/win). Its `sh` runs the panels' small scripts. With Herdr in WSL mode, git and sh come from the distro instead.
+- **Crew only:** Node.js and `claude` (Claude Code). Written for macOS and Linux; not tried on Windows.
 - Optional:
   - `rg` (ripgrep) makes text search faster.
   - Your project's own checker (tsc, eslint, go vet, golangci-lint or ruff) for Problems.
@@ -231,7 +250,8 @@ Hints inside the panels read your `keys.json`, so they show your own keys if you
 
 ## Privacy and safety
 
-- **Network only when you ask.** The API Client sends a request (with `curl`) when you send one, including from Try it. Git fetch, pull and push run when you click them. The mods make no other network calls.
+- **Network only when you ask.** The API Client sends a request (with `curl`) when you send one, including from Try it. Git fetch, pull and push run when you click them. The mods make no other network calls; the Claude Code sessions that Crew starts use the network as they always do.
+- Crew keeps one JSON file per space in `data/crew/` of your Herdr folder: the last 20 jobs, up to 14 days. Likely secrets and personal data are masked before they are saved. Pasted images stay in `data/crew-images/` for 14 days.
 - AI usage reads local files: `~/.claude/herdr-usage.json`, written by your statusline, and Codex's own session logs. They hold limits only, no tokens.
 - Git: discard, drop stash, delete branch, undo commit and merge abort need a second click. There is no `reset --hard`, force push or `clean -fd`.
 - Git: a commit is checked for conflict markers and likely secrets first, files with conflict markers are not staged, and Stage all leaves out new files that look like secrets.
@@ -244,6 +264,8 @@ Hints inside the panels read your `keys.json`, so they show your own keys if you
 
 ## Known limits
 
+- Crew runs Claude Code only. Other agents can be picked under Agents and models, but do not start yet.
+- In a folder Claude Code has not seen before, a Crew agent stops at its "trust this folder" question. The sidebar shows it; answer it in that terminal.
 - **Mod names are shared across Herdr.** Other packs may use the same IDs (for example `git-panel` in herdr-powertools). Installing both replaces one with the other; the install scripts back up what they replace.
 - Syntax colours use Herdr's built-in editor grammars. `.vue`, `.svelte`, `.scss` and similar borrow the closest one.
 - Find & replace in a file works on the open file. Project-wide replace lives in the search tab.
@@ -262,6 +284,7 @@ layouts/sidekick.json   the layout
 mods/
   tabs-graph     top bar: space button, tabs, panel switch
   projects       space switcher
+  crew           lead, workers, sidebar and Crew panel
   git-panel      Git panel, diff / compare / commit / history / review tabs
   code-editor    Explorer, file tabs, project search
   devtools       Dev panel: tasks, ports, problems
@@ -287,6 +310,8 @@ The mods share state through Herdr's `shared` store and each other's icons, so i
 - Edit `ui.js` in `mods/git-panel/` and copy it to the other mods; `mods/requests/lib.js` is copied to `mods/api-docs/reqlib.js`.
 - Tests: `node extras/self-check.mjs`, `node mods/devtools/parse.test.mjs`, and `for f in extras/*.test.mjs; do node "$f" || break; done`. Then `herdr-app check mods/<name>`.
 - Use `localStore(cx)` from `ui.js`, not `localStorage`: after some `await`s Herdr runs a mod's code against another mod's store.
+
+- Crew: `crew.mjs` is the only program that writes the crew file. `node extras/crew-demo/demo.mjs` fills a sandbox Herdr with fictional projects and pretend agents (no tokens used); it refuses to run outside a sandbox.
 
 ## License
 

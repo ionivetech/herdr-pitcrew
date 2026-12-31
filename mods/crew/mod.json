@@ -1,0 +1,3 @@
+{ "name": "crew", "version": "0.1.0", "title": "Crew", "description": "A lead and its workers in every space: plan, questions, progress and summaries", "place": "none",
+  "overlay": { "width": 620, "height": 510 },
+  "palette": [{ "title": "Crew: agents and models", "command": "mod.open", "args": { "name": "crew" }, "words": "roles lead scout worker reviewer claude codex" }] }

@@ -13,12 +13,12 @@ export const avatar = (s, size = 18) => {
 };
 
 // Palette entries (mod.json) arrive here as tabs-graph.<command>.
-const PANELS = { "panel-graph": "graph", "git-commit": "graph", "git-branch": "graph", "git-compare": "graph", "git-stage-all": "graph", "git-push": "graph", "panel-editor": "editor", "panel-dev": "dev", "dev-task": "dev", "panel-notes": "notes", "notes-add": "notes", "panel-api": "api" };
+const PANELS = { "panel-crew": "crew", "panel-graph": "graph", "git-commit": "graph", "git-branch": "graph", "git-compare": "graph", "git-stage-all": "graph", "git-push": "graph", "panel-editor": "editor", "panel-dev": "dev", "dev-task": "dev", "panel-notes": "notes", "notes-add": "notes", "panel-api": "api" };
 // Stage all and push go to the Git panel, which asks first and leaves secret-looking files out.
 const GIT = { "git-pull": ["pull", "--ff-only"], "git-fetch": ["fetch", "--all", "--prune"] };
 const why = (r) => { const s = `${r.stderr}\n${r.stdout}`, l = s.split("\n").find((x) => /^(fatal|error):/.test(x)) ?? s.trim().split("\n").pop();
   return /fast-forward|divergent/i.test(s) ? "Your branch and the remote have diverged: use Pull in the Git panel." : l.replace(/^(fatal|error):\s*/, "").replace(/:\/\/[^/@\s]+@/g, "://***@"); };
-const KEYS = { graph: "graph", editor: "editor", dev: "dev", notes: "notes", api: "api" }; // panel → the tabs-graph.panel-<x> command bound in keys.json
+const KEYS = { crew: "crew", graph: "graph", editor: "editor", dev: "dev", notes: "notes", api: "api" }; // panel → the tabs-graph.panel-<x> command bound in keys.json
 const panelKey = (id) => (KEYS[id] ? keyOf(`tabs-graph.panel-${KEYS[id]}`) : "");
 const STATUS = { working: "working", blocked: "waiting for you", done: "done" };
 
@@ -164,7 +164,7 @@ export default class Tabs extends View {
     const panel = find(root, "panel"), body = find(root, "panel-body");
     // Herdr's own Files and Changes panels are not part of this layout; they only show if a layout still has them.
     const has = (id) => !!body?.children?.some?.((c) => c.id === id);
-    const enabled = ["graph", "editor", "dev", "notes", ...["api", "files", "changes"].filter(has)];
+    const enabled = [...["crew"].filter(has), "graph", "editor", "dev", "notes", ...["api", "files", "changes"].filter(has)];
     this.syncPanel(space, panel, body, enabled);
     // Narrow window: panel buttons drop their labels (the tooltip keeps the name).
     const probs = Object.entries(shared("devtools.problems") ?? {}).filter(([root]) => here && (here === root || here.startsWith(`${root}/`))).sort((a, b) => b[0].length - a[0].length)[0]?.[1];
@@ -182,6 +182,8 @@ export default class Tabs extends View {
           if (on) run("layout.hide", { id: "panel" });
           else { run("layout.select", { stack: "panel-body", child: id }); run("layout.show", { id: "panel" }); }
         }).child(svg(icon).size(ICO.ui)).when(!this.narrow, (el) => el.child(label))
+        // Crew: something in this space waits for an answer
+        .when(id === "crew" && !!(shared("crew.waiting") ?? {})[space?.id], (el) => el.child(u.sev("warning", ICO.inline)))
         // Dev: what the last Problems check found here, glyph + count so colour is not the only signal
         .when(bad(id), (el) => el.child(h_flex().flex_none().gap(3).items_center().text_size(TYPE.meta).text_color(t.muted)
           .when(probs.errors > 0, (b) => b.child(u.sev("error", ICO.inline)).child(String(probs.errors)))
@@ -190,7 +192,7 @@ export default class Tabs extends View {
     const tool = (id, icon, tip, action) => div().id(id).size(28).flex_none().flex().items_center().justify_center().rounded(RADIUS.control).text_color(t.muted)
       .hover(s => s.bg(t.hover).text_color(t.foreground)).tooltip(tip).on_mouse_down("left", stop).on_click(action).child(svg(icon).size(ICO.ui));
     // where the open panel's segment is, from the measured widths (gap 2 between segments)
-    const order = ["files", "changes", "graph", "editor", "dev", "notes", "api"].filter((id) => ["graph", "editor", "dev", "notes"].includes(id) || enabled.includes(id));
+    const order = ["files", "changes", "crew", "graph", "editor", "dev", "notes", "api"].filter((id) => ["graph", "editor", "dev", "notes"].includes(id) || enabled.includes(id));
     const openId = panel && !panel.hidden ? body?.active : null, at = order.indexOf(openId);
     const pill = at >= 0 && order.slice(0, at + 1).every((id) => this.segW[id]) ? { left: order.slice(0, at).reduce((a, id) => a + this.segW[id] + 2, 0), width: this.segW[openId] } : null;
     return h_flex().id("tabs-root").size_full().min_w(0).px(10).pl(lightsPadding).gap(3).items_center().bg(t.chrome).border_b(1).border_color(t.border)
@@ -222,8 +224,9 @@ export default class Tabs extends View {
           .bg(mix(t.chrome ?? t.surface, t.accent, 0.18)).transition("left", { duration: 160 }).transition("width", { duration: 160 })))
         .when(enabled.includes("files"), el => el.child(panelButton("files", "Files", "mods/files/file.svg")))
         .when(enabled.includes("changes"), el => el.child(panelButton("changes", "Changes", "mods/changes/changes.svg")))
+        .when(enabled.includes("crew"), el => el.child(panelButton("crew", "Crew", "mods/crew/icons/lead.svg")))
         .child(panelButton("graph", "Git", "mods/git-panel/graph.svg"))
-        .child(panelButton("editor", "Explorer", "mods/code-editor/file.svg"))
+        .child(panelButton("editor", "Explorer", "mods/code-editor/tree.svg"))
         .child(panelButton("dev", "Dev", "mods/devtools/icons/terminal.svg"))
         .child(panelButton("notes", "Notes", "mods/notes/icons/notes.svg"))
         .when(enabled.includes("api"), el => el.child(panelButton("api", "API", "mods/api-docs/icons/api.svg"))))
