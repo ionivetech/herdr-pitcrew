@@ -13,10 +13,10 @@ const ID = str("Its id, such as t3");
 const ASK = (description, more) => ({ name: "ask", description: `${description} Offer 2 to 4 options when you can.`, inputSchema: obj({ question: str("One clear question"), ...more, options: list(obj({ label: str("Short answer"), note: str("What it means, in a few words"), suggested: { type: "boolean" } }, ["label"]), "Answers to pick from") }, ["question"]) });
 const RESULT = { result: str("What works now that did not before, in one or two short sentences for someone who does not read code. No file, function or package names: the panel lists the files"), tests: str("Which checks really ran and how they went, in one or two short sentences. Say so if something could not be checked"), left: str("What still has to happen, if anything, in one or two short sentences") };
 const PARTS = "one short line each, starting with the plan's own name for it, such as \"Wave 3: limits per pod\"";
-const REVIEW = { security: str("Which security risks you checked in this change, and how each turned out. Never quote a secret's value"), findings: list(obj({ level: { type: "string", enum: ["high", "medium", "low"] }, text: str("The problem, and what could go wrong"), where: str("file:line") }, ["level", "text"]), "Every real problem, worst first. Empty if there is none") };
+const REVIEW = { security: str("Which security risks you checked in this change, and how each turned out. Never quote a secret's value"), findings: list(obj({ level: { type: "string", enum: ["high", "medium", "low"] }, text: str("What can go wrong, in one plain sentence under 160 characters that someone who does not read code understands"), detail: str("The rest, for whoever fixes it: the cause, an example, the suggested fix"), where: str("file:line") }, ["level", "text"]), "Every real problem, worst first. Empty if there is none") };
 const role = who === "lead" ? "lead" : taskOf(job(), who)?.role;
 const TOOLS = who === "lead" ? [
-  { name: "plan", description: "Run one round of tasks: show it to the person, start it after approval, and return the results. Call it again for the next round; it replaces tasks that have not started. A round without workers changes nothing, so it starts at once.", inputSchema: obj({ job: str("A short name for the whole job, under 60 characters"), name: str("This round's name: the plan's own, such as \"Wave 2\", with a few words on what it brings. A round of fixes says so: \"Fixes for Wave 2\""), tasks: list(obj({ title: str("What it achieves, under 60 characters"), brief: str("Everything the agent needs to know"), role: { type: "string", enum: ["scout", "worker", "reviewer"] }, folder: str("Absolute path of another repo, if not this one"), after: list({ type: "integer" }, "Numbers of the tasks in this list (from 1) that must finish first") }, ["title", "brief", "role"])), later: list({ type: "string" }, `What the plan has after this round, also what the person did not ask for yet: ${PARTS}`) }, ["tasks"]) },
+  { name: "plan", description: "Run one round of tasks: show it to the person, start it after approval, and return the results. Call it again for the next round; it replaces tasks that have not started. A round without workers changes nothing, so it starts at once.", inputSchema: obj({ job: str("A short name for the whole job, under 60 characters"), name: str("This round's name: the plan's own, such as \"Wave 2\", with a few words on what it brings. A round of fixes says so: \"Fixes for Wave 2\""), tasks: list(obj({ title: str("What it achieves, under 60 characters"), brief: str("Everything the agent needs to know"), role: { type: "string", enum: ["scout", "worker", "reviewer"] }, commit: { type: "boolean", description: "Only when the person asked for a commit: this worker may commit in its repo once its checks pass. The person sees and approves it. Never for a push" }, folder: str("Absolute path of another repo, if not this one"), after: list({ type: "integer" }, "Numbers of the tasks in this list (from 1) that must finish first") }, ["title", "brief", "role"])), later: list({ type: "string" }, `What the plan has after this round, also what the person did not ask for yet: ${PARTS}`) }, ["tasks"]) },
   { name: "wait", description: "Go on waiting for the plan, after you were interrupted or the person wrote something.", inputSchema: obj({}) },
   ASK("Ask the person, and wait for the answer.", { task: str("Id of the task it is about, if any") }),
   { name: "answer", description: "Answer a worker that asked you something, then go on waiting. Only pass on what is already settled: by the goal, the plan, the code, or the person. If none of them settles it, \"ask\" the person first; never decide it yourself.", inputSchema: obj({ task: ID, text: str("The answer"), basis: { type: "string", enum: ["goal", "plan", "code", "person"], description: "What settles it. person: they answered your question about it" }, source: str("Where exactly it says so, such as \"PLAN.md line 88\" or \"types.go: ErrScan\". The person sees this") }, ["task", "text", "basis", "source"]) },
@@ -68,7 +68,7 @@ function turn(j) {
   const news = j.tasks.filter((x) => !x.told); // only what the lead has not read: a long job stays cheap
   commands.told(space, { ids: news.filter((x) => x.ended).map((x) => x.id) });
   if (!news.length) return "Nothing new: every task is finished, and you have read the results.";
-  return news.map((x) => `${x.id}. ${x.title} [${x.status === "queued" ? "not started: a task before it failed" : x.status}]${x.summary ? `\n   ${["result", "why", "tests", "security", "left"].filter((k) => x.summary[k]).map((k) => `${k}: ${x.summary[k]}`).concat((x.summary.findings ?? []).map((f) => `${f.level}: ${f.text}${f.where ? ` (${f.where})` : ""}`)).join("\n   ")}` : ""}${x.files?.length ? `\n   files in ${x.repo}: ${x.files.slice(0, 20).map((f) => `${f.path} +${f.add} -${f.del}`).join(", ")}${x.files.length > 20 ? ` and ${x.files.length - 20} more` : ""}` : ""}`).join("\n");
+  return news.map((x) => `${x.id}. ${x.title} [${x.status === "queued" ? "not started: a task before it failed" : x.status}]${x.summary ? `\n   ${["result", "why", "tests", "security", "left"].filter((k) => x.summary[k]).map((k) => `${k}: ${x.summary[k]}`).concat((x.summary.findings ?? []).map((f) => `${f.level}: ${f.text}${f.detail ? ` ${f.detail}` : ""}${f.where ? ` (${f.where})` : ""}`)).join("\n   ")}` : ""}${x.files?.length ? `\n   files in ${x.repo}: ${x.files.slice(0, 20).map((f) => `${f.path} +${f.add} -${f.del}`).join(", ")}${x.files.length > 20 ? ` and ${x.files.length - 20} more` : ""}` : ""}`).join("\n");
 }
 const said = (word) => `The person wrote:\n${word}\n\n`;
 async function crew(signal) {
@@ -93,9 +93,9 @@ const call = {
       const folder = path.resolve(x.folder || j.folder), after = (x.after ?? []).filter((n) => Number.isInteger(n) && n >= 1 && n <= tasks.length);
       if (after.some((n) => n > i)) throw new Error(`task ${i + 1} can only come after tasks above it`);
       if (!gitLine(folder, "--show-toplevel") && x.role === "worker") throw new Error(`${folder} is not a git repo, so its changes could not be reviewed`);
-      return { id: id(i + 1), title: String(x.title).slice(0, 120), brief: String(x.brief).slice(0, 6000), role: x.role, model: j.roles?.[x.role]?.model, folder, repo: path.basename(gitLine(folder, "--show-toplevel") ?? folder), after: after.map(id) };
+      return { id: id(i + 1), title: String(x.title).slice(0, 120), brief: String(x.brief).slice(0, 6000), role: x.role, model: j.roles?.[x.role]?.model, folder, repo: path.basename(gitLine(folder, "--show-toplevel") ?? folder), after: after.map(id), ...(x.commit && x.role === "worker" ? { commit: true } : {}) };
     });
-    commands.plan(space, { tasks: next, later, name, title, add: true, auto: j.auto || next.every((x) => x.role !== "worker") });
+    commands.plan(space, { tasks: next, later, name, title, add: true, auto: (j.auto && !next.some((x) => x.commit)) || next.every((x) => x.role !== "worker") }); // a commit is always approved by the person
     return crew(signal);
   },
   wait(_a, signal) {
@@ -125,7 +125,10 @@ const call = {
     if (openFindings(job()).length) throw new Error('the review found problems and the person has not decided what to fix: call "wait"');
     commands.report(space, a); return "The person has the report. Stop here.";
   },
-  async done(a) { commands.task(space, { id: who, status: "done", summary: a }); return "Recorded. Stop here."; },
+  async done(a) {
+    if ((a.result ?? "").length > 500) throw new Error("result is too long: two plain sentences for the person. Problems go in findings, checks in tests, what is left in left");
+    if (a.findings?.some((f) => f.text.length > 220)) throw new Error("a finding's text is too long: one plain sentence, and the rest in detail");
+    commands.task(space, { id: who, status: "done", summary: a }); return "Recorded. Stop here."; },
 };
 
 // ---- MCP: one JSON message per line -------------------------------------------------------------

@@ -79,10 +79,21 @@ export const KINDS = { read: { verb: "Read", now: "Reading", icon: "file" }, sea
 export const stepLine = (s, busy) => { const k = KINDS[s?.kind] ?? KINDS.note; return !s ? "" : s.cmd ? s.text : `${(busy && k.now) || k.verb} ${s.kind === "run" ? command(s.text) : plain(s.text)}`.trim(); };
 // A step that takes long says so: a stuck command looks like any other otherwise.
 export const lasting = (s, now) => (s && !s.end && s.ok == null && now - s.at > 120e3 ? ` · for ${age(now - s.at)}` : "");
-// Text for reading, not for copying: no backticks, and a long path by its last two names.
-export const plain = (s) => String(s ?? "").replaceAll("`", "").replace(/(?<![\w:/.])(?:~|\/(?:Users|home|private|tmp|var))(?:\/[^\s"':;,()]+){3,}/g, (p) => p.split("/").slice(-2).join("/"));
-// A result in one line: its first sentence, without a leading confidentiality label (the task's own page keeps that).
-export const gist = (s) => { const x = plain(s).replace(/^\W*(PUBLIC|INTERNAL|CONFIDENTIAL|RESTRICTED)\b[\s.:\])*-]*/, "").trim(); return /^.{20,}?[.!?](?=\s|$)/s.exec(x)?.[0] ?? x; };
+// Text for reading: a long path by its last two names, and no confidentiality label in front (the file keeps it).
+const tidy = (s) => String(s ?? "").replace(/(?<![\w:/.])(?:~|\/(?:Users|home|private|tmp|var))(?:\/[^\s"':;,()`]+){3,}/g, (p) => p.split("/").slice(-2).join("/"));
+export const readable = (s) => tidy(s).replace(/^\W*(PUBLIC|INTERNAL|CONFIDENTIAL|RESTRICTED)\b[\s.:\])*-]*/, "").trim();
+export const plain = (s) => tidy(s).replace(/`|\*\*/g, "");
+const sentence = /^.{20,}?[.!?](?=\s|$)/s;
+// A result in one line: its first sentence.
+export const gist = (s) => { const x = plain(readable(s)); return sentence.exec(x)?.[0] ?? x; };
+// The start of a long text: whole sentences up to `most` signs, and no list. "" when the text is short enough to show as it is.
+export function opening(s, most) {
+  const x = plain(readable(s)); if (x.length <= most && !/\n\s*([-*]|\d+[.)])\s/.test(x)) return "";
+  const flat = x.split(/\n\s*\n|\n\s*(?:[-*]|\d+[.)])\s/).find((p) => p.trim().length > 20)?.replace(/\s+/g, " ").trim() ?? x.replace(/\s+/g, " "), first = sentence.exec(flat)?.[0] ?? flat;
+  if (first.length > most) return `${first.slice(0, most).replace(/\s+\S*$/, "")}…`;
+  let out = first; for (const m of flat.slice(first.length).matchAll(/.+?[.!?](?=\s|$)/gs)) { if (out.length + m[0].length > most) break; out += m[0]; }
+  return out;
+}
 // A bare command without its setup (cd, variables): what is left says what it does.
 export function command(s) {
   let x = String(s).trim();
@@ -140,7 +151,7 @@ export function activity(job) {
   }
   for (const r of job.reports ?? []) out.push({ at: r.at, who: "lead", kind: "done", text: r.result });
   for (const q of job.questions) { out.push({ at: q.at, who: q.from, kind: "ask", to: q.to ?? "you", open: !q.answer && q.to !== "lead", text: q.text, q }); if (q.answer) out.push({ at: q.answered, who: q.by ?? "you", kind: "say", to: q.from, text: q.answer, of: q.id }); }
-  for (const m of job.talk ?? []) out.push({ at: m.at, who: m.from, kind: "say", to: m.to, text: m.text });
+  for (const m of job.talk ?? []) out.push({ at: m.at, who: m.from, kind: "say", to: m.to, text: m.text, reply: m.reply });
   if (job.report) out.push({ at: job.ended, who: "lead", kind: "done", text: job.report.result });
   return out.map((x, i) => [x, i]).sort(([a, i], [b, j]) => b.at - a.at || j - i).map(([x]) => x);
 }
@@ -167,6 +178,10 @@ export function mask(text) {
     .replace(/\b[\w.+-]+@[\w-]+\.[\w.-]+\b/g, "[email]")
     .replace(/(?<![\w.])(\+\d[\d -]{8,16}\d|\d{10,17})(?![\w.])/g, "[number]");
 }
+// The prompts a hook refused, in lines of a Claude Code transcript: what was sent, and the first line of why not.
+export const refusals = (text, since = 0) => text.split("\n").filter((l) => l.includes("operation blocked by hook")).flatMap((l) => {
+  try { const d = JSON.parse(l), [, why, prompt] = /^UserPromptSubmit operation blocked by hook:?\s*([\s\S]*?)\n+\s*Original prompt: ?([\s\S]*)$/.exec(d.content ?? "") ?? []; return d.type === "system" && prompt && Date.parse(d.timestamp) >= since ? [{ reason: firstLine(why), prompt }] : []; } catch { return []; }
+});
 // `git status --porcelain --branch` as {changed, ahead}; null when the folder is no repo.
 export function repoState(text) {
   const [head, ...files] = (text ?? "").split("\n").filter(Boolean);

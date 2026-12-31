@@ -8,9 +8,12 @@ const [space, who, data, guard] = process.argv.slice(2);
 process.env.HERDR_APP_HOME = path.resolve(data, "../.."); // a hook does not always get the terminal's own environment
 const { commands, load } = await import("./crew.mjs");
 const e = JSON.parse(fs.readFileSync(0, "utf8")), i = e.tool_input ?? {}, lead = who === "lead";
-// The person commits and pushes, from the Git panel. Rules in a prompt can be forgotten; this one cannot.
+// The person commits and pushes, or allows one task to commit by approving a plan that says so. Rules in a prompt can be forgotten; this one cannot.
 if (guard) {
-  if (/\bgit\b(\s+-\S+(\s+[^-\s]\S*)?)*\s+(commit|push)\b/.test(i.command ?? "")) console.log(JSON.stringify({ hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: "Crew agents do not commit or push. The person does that after review." } }));
+  const git = (verb) => new RegExp(`\\bgit\\b(\\s+-\\S+(\\s+[^-\\s]\\S*)?)*\\s+${verb}\\b`).test(i.command ?? ""), may = taskOf(current(load(space)), who)?.commit;
+  const no = git("push") ? "Crew agents do not push. The person does that from the Git panel." : !git("commit") ? null : !may ? "This task may not commit. The person does that after review, with Commit in the Crew or Git panel. Finish the rest and say so in your result."
+    : /\s--no-verify\b|\bcommit\b[^|;&"']*\s-n\b/.test(i.command) ? "Commit without skipping the repo's hooks." : null;
+  if (no) console.log(JSON.stringify({ hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: no } }));
   process.exit(0);
 }
 const job = current(load(space)), me = lead ? job?.lead : taskOf(job, who);
@@ -28,21 +31,31 @@ function usage(file) {
   return seen.size ? { tokens, cached, ...(ran ? { ran } : {}) } : {}; // `ran`: the exact model, where the choice may only say "opus"
 }
 
+const lines = (file, from = 0) => { try { return fs.readFileSync(file, "utf8").split("\n").slice(from).flatMap((l) => { try { return [JSON.parse(l)]; } catch { return []; } }); } catch { return []; } };
+// Whether the lead had read these words when it spoke: the end of a turn that began before them answers something else.
+function heard(file, text) {
+  const start = text.replace(/\s+/g, " ").slice(0, 60), all = lines(file, -400), at = all.findLastIndex((l) => (l.type === "user" || l.type === "attachment") && JSON.stringify(l.message?.content ?? l.attachment ?? "").replace(/\\n|\s+/g, " ").includes(JSON.stringify(start).slice(1, -1)));
+  return at >= 0 && all.slice(at).some((l) => l.type === "assistant" && l.message?.content?.some?.((c) => c.type === "text"));
+}
+
 const name = e.tool_name ?? "";
 if (e.hook_event_name === "SessionStart") { if (e.session_id && e.session_id !== me.session) lead ? commands.lead(space, { session: e.session_id }) : commands.task(space, { id: who, session: e.session_id }); }
-else if (e.hook_event_name === "UserPromptSubmit") { if (!lead && me.status === "done") commands.task(space, { id: who, status: "working" }); } // you asked for a fix
+else if (e.hook_event_name === "UserPromptSubmit") {
+  if (!lead && me.status === "done") commands.task(space, { id: who, status: "working" }); // you asked for a fix
+}
 else if (e.hook_event_name === "Stop") {
   const used = usage(e.transcript_path);
   if (lead) {
-    commands.lead(space, used);
+    commands.lead(space, { ...used, now: undefined });
     // With no crew at work, the lead just says its answer: it belongs in the panel, where you asked.
-    if (e.last_assistant_message && unanswered(job).length) commands.tell(space, { reply: e.last_assistant_message });
+    if (e.last_assistant_message && unanswered(job).length && heard(e.transcript_path, unanswered(job).at(-1).text)) commands.tell(space, { reply: e.last_assistant_message });
     if (!e.stop_hook_active && !job.report && (job.tasks.some((x) => x.status === "working") || leadQuestions(job).length)) console.log(JSON.stringify({ decision: "block", reason: 'The crew is still at work: call the crew tool "wait".' }));
   }
   else if (me.status !== "working" || leadQuestions(job).some((q) => q.from === who)) commands.task(space, { id: who, ...used });
   else if (!e.stop_hook_active && !me.summary) console.log(JSON.stringify({ decision: "block", reason: 'Call the crew tool "done" with a short result.' }));
   else commands.task(space, { id: who, ...used, status: "done", summary: me.summary ?? { result: String(e.last_assistant_message ?? "Finished without a result.").slice(0, 600) } });
 } else if (name && !name.startsWith("mcp__crew__")) {
+  if (!lead && me.status === "failed") commands.task(space, { id: who, status: "working", summary: undefined }); // given up on too early: it is at work
   const made = STEP[name] ? STEP[name]() : ["run", name.replace(/^mcp__/, "").replaceAll("__", " ")];
   if (made) {
     const [kind, text, cmd] = made, end = e.hook_event_name !== "PreToolUse", failed = e.hook_event_name === "PostToolUseFailure", r = e.tool_response;

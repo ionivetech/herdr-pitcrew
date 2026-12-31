@@ -33,6 +33,8 @@ export function update(space, change) {
     return out;
   } finally { fs.rmdirSync(lock); }
 }
+// A prompt a hook refused stays in the input box: empty it, so the next text does not land behind it.
+const clear = (terminal) => execFileSync("hc", ["keys", terminal, "ctrl+c"], { stdio: "ignore", timeout: 10000 });
 const send = (terminal, text) => execFileSync("hc", ["send", terminal, text], { stdio: ["ignore", "pipe", "pipe"], timeout: 20000 });
 export const load = (space) => { try { return parse(fs.readFileSync(path.join(dir(), `${space}.json`), "utf8")); } catch { return null; } };
 // An agent waiting inside a crew tool picks messages up there; any other gets them typed into its terminal.
@@ -46,7 +48,9 @@ const WORDS = {
   approve: "Plan approved. Start the work.", answer: (q, a) => `Answer to "${q}": ${a}`,
   next: (part, all) => `Go on with ${all ? "everything that is left in the plan, round by round, starting with" : "the next part only"}: ${part}. Changes the crew made before may still be uncommitted; that is expected, build on them.`,
   decide: (x, fix, list) => !fix.length ? `The person read the review ${x.id} and leaves its problems as they are. Name them in your report.`
-    : `The person read the review ${x.id} and wants these problems fixed:\n${fix.map((f) => `- ${f.text}${f.where ? ` (${f.where})` : ""}`).join("\n")}\n${list.length > fix.length ? "The others stay as they are. " : ""}Have them fixed ("fix" with the agent that made it, or a new round), then have the fixes reviewed. Don't start the next part of the plan yet.`,
+    : `The person read the review ${x.id} and wants these problems fixed:\n${fix.map((f) => `- ${f.text}${f.detail ? ` ${f.detail}` : ""}${f.where ? ` (${f.where})` : ""}`).join("\n")}\n${list.length > fix.length ? "The others stay as they are. " : ""}Have them fixed ("fix" with the agent that made it, or a new round), then have the fixes reviewed. Don't start the next part of the plan yet.`,
+  goon: "Look at where the job stands: check what the crew did, finish what is missing, then report.",
+  held: "A privacy or safety hook on this computer stopped",
   review: "Please add a reviewer to check this change, including its security.",
 };
 const STEPS = 80, FILES = 200, TALK = 60;
@@ -112,7 +116,7 @@ export const commands = {
     const there = new Set(to.filter((x) => x.status === "working" && listens(job, x.id)).map((x) => x.id));
     for (const x of to) if (x.status === "working" && !there.has(x.id)) deliver(x.terminal ?? fail(`${x.id} is still starting: try again`), say);
     update(space, (_s, j) => {
-      for (const m of unanswered(j)) Object.assign(m, { reply: line(mask(reply), 1000), passed: tasks });
+      for (const m of unanswered(j)) Object.assign(m, { reply: line(mask(reply), 4000), passed: tasks });
       for (const x of to) {
         const y = taskOf(j, x.id);
         if (x.status === "queued") y.brief = `${y.brief ?? ""}\n\nAlso, from the person: ${say}`;
@@ -156,6 +160,18 @@ export const commands = {
     return update(space, (_s, j) => (j?.tasks ?? []).filter((x) => x.decided && !x.decided.told).map((x) => { x.decided.told = true; const list = x.summary?.findings ?? []; return WORDS.decide(x, x.decided.fix.map((i) => list[i]), list); }).join("\n\n"));
   },
   review(space, _a, deliver = send) { commands.say(space, { to: "lead", text: WORDS.review }, deliver); },
+  goon(space, _a, deliver = send) { commands.say(space, { to: "lead", text: WORDS.goon }, deliver); },
+  // A hook of the person's own (a check for personal data, say) refused what an agent was given, so the agent has nothing to do. What may be
+  // the reason is masked and the rest sent once more; when that is refused too, or there was nothing to mask, the job says so.
+  held(space, { who, prompt, reason }, deliver = send, empty = clear) {
+    const job = read(space), lead = who === "lead", terminal = (lead ? job.lead : taskOf(job, who) ?? fail("no such task")).terminal, clean = mask(prompt), why = line(mask(reason).replace(/\s+/g, " "), 240);
+    if (terminal) empty(terminal);
+    if (terminal && clean !== prompt) {
+      deliver(terminal, clean);
+      if (lead) commands.lead(space, { now: "Reading it, with personal data masked" }); else commands.step(space, { id: who, kind: "note", text: `${WORDS.held} the instructions. They were sent again with personal data masked.`, end: true });
+    } else if (lead) commands.reply(space, { from: "lead", text: `${WORDS.held} what was sent to me, so I have not read it. Say it again without the part it objects to: ${why}` });
+    else commands.task(space, { id: who, status: "failed", summary: { result: `${WORDS.held} the instructions, so this never started. Give them again without the part it objects to: ${why}` } });
+  },
   auto(space, { on }) { update(space, (_s, j) => { need(j).auto = Boolean(on); }); },
   accept(space, { ids, on }) { update(space, (_s, j) => { for (const id of ids) (taskOf(need(j), id) ?? fail("no such task")).accepted = on ? Date.now() : null; }); },
   files(space, { id }) {
