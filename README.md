@@ -74,7 +74,7 @@ Keys below are the macOS ones. On Windows and Linux, see [Shortcuts](#shortcuts)
 
 ![Crew: what needs you and every space on the left, the lead's terminal, and its question on the right](docs/screenshots/15-crew.png)
 
-- **Sidebar, with or without a crew:** the Inbox holds what waits for you in any space, and every agent that finished while you looked elsewhere, until you open it. Below, each space shows its branch, changed files and commits to push, and what runs in it: agents and for how long, other programs, and its crew's tasks.
+- **Sidebar, with or without a crew:** the Inbox holds what waits for you in any space, and every agent that finished while you looked elsewhere, until you open it. Below a line, each space shows its branch, changed files (±) and commits to push (↑), and what runs in it: agents and for how long, other programs, and its crew's tasks.
 - **Your own plan files:** a Markdown plan with waves, a ticket, a checklist or plain text. The lead follows its order and checks, skips what is marked done, and gives each worker only the lines it needs. It does not write to the plan file.
 - **Rounds:** a long plan runs up to 12 tasks at a time. Approve each round, or all of them; rounds that change nothing start at once. Work through a plan wave by wave: when one is done, **Continue to Wave 3** goes on with the same lead, also days later with its session closed.
 - **What runs together:** tasks that run at the same time stand in one frame, the others follow each other on a line, and each waiting task says what it waits for.

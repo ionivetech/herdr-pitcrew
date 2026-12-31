@@ -45,7 +45,7 @@ try {
   assert.deepEqual(["claude-opus-5-6", "claude-haiku-4-5-20251001", "claude-opus-4-20250514", "cc/claude-fable-5-2", "opus", "gpt-x"].map(m.modelName), ["Opus 5.6", "Haiku 4.5", "Opus 4", "Fable 5.2", "Opus", "gpt-x"]);
   const list = m.claudeModels(["claude-opus-5-5", "claude-sonnet-5", "claude-opus-5-6", "other"], { sonnet: "claude-sonnet-4-6" });
   assert.deepEqual(list.map((x) => x.now ?? x.id), ["", "Opus 5.6", "Sonnet 4.6", "", "claude-opus-5-6", "claude-opus-5-5", "claude-sonnet-5"], "newest first, and your own settings decide what an alias means");
-  assert.deepEqual([m.repoState("## main...origin/main [ahead 2, behind 1]\n M a\n?? b\n"), m.repoState("## main\n"), m.repoState("")], [{ changed: 2, ahead: 2 }, { changed: 0, ahead: 0 }, null]);
+  assert.deepEqual([m.repoState("## main...origin/main [ahead 2, behind 1]\n M a\n?? b\n"), m.repoState("## main\n"), m.repoState("")], [{ branch: "main", changed: 2, ahead: 2 }, { branch: "main", changed: 0, ahead: 0 }, null]);
   assert.deepEqual([m.agentState("working", 5 * 60e3), m.agentState("done", 0), m.agentState("done", 7200e3), m.agentState("idle", null)], ["Working for 5m", "Just finished", "Finished 2h ago", "Idle"]);
   const W = (id, repo, after = [], role = "worker") => ({ id, repo, after, role, status: "queued", title: id });
   assert.deepEqual(m.stages([W("t1", "a"), W("t2", "b"), W("t3", "a"), W("t4", "b", ["t3"]), W("t5", "a", ["t1", "t2", "t3", "t4"], "reviewer")]).map((s) => s.map((x) => x.id)), [["t1", "t2"], ["t3"], ["t4"], ["t5"]], "side by side in different repos, by turns in one");

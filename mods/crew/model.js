@@ -67,7 +67,7 @@ export function needs(states) {
   for (const [space, s] of Object.entries(states)) {
     const job = current(s);
     if (!job) continue;
-    if (planWaits(job)) out.push({ kind: "plan", space, at: job.planned ?? job.started, text: `Plan ready: ${plural(job.tasks.filter((x) => x.status === "queued").length, "task")}`, role: "lead" });
+    if (planWaits(job)) out.push({ kind: "plan", space, at: job.planned ?? job.started, text: `Plan ready: ${plural(job.tasks.filter((x) => x.status === "queued").length, "task")}`, commits: job.tasks.some((x) => x.status === "queued" && x.commit), role: "lead" });
     for (const x of openFindings(job)) out.push({ kind: "findings", space, at: x.ended, text: `Review found ${foundLine(x.summary.findings)}`, task: x.id, role: "reviewer" });
     for (const q of openQuestions(job)) out.push({ kind: "question", space, at: q.at, text: q.text, q, role: taskOf(job, q.from)?.role ?? "lead" });
   }
@@ -182,10 +182,10 @@ export function mask(text) {
 export const refusals = (text, since = 0) => text.split("\n").filter((l) => l.includes("operation blocked by hook")).flatMap((l) => {
   try { const d = JSON.parse(l), [, why, prompt] = /^UserPromptSubmit operation blocked by hook:?\s*([\s\S]*?)\n+\s*Original prompt: ?([\s\S]*)$/.exec(d.content ?? "") ?? []; return d.type === "system" && prompt && Date.parse(d.timestamp) >= since ? [{ reason: firstLine(why), prompt }] : []; } catch { return []; }
 });
-// `git status --porcelain --branch` as {changed, ahead}; null when the folder is no repo.
+// `git status --porcelain --branch` as {branch, changed, ahead}; null when the folder is no repo.
 export function repoState(text) {
   const [head, ...files] = (text ?? "").split("\n").filter(Boolean);
-  return head?.startsWith("## ") ? { changed: files.length, ahead: Number(/\[ahead (\d+)/.exec(head)?.[1] ?? 0) } : null;
+  return head?.startsWith("## ") ? { branch: /^## (?:No commits yet on )?(.+?)(?:\.\.\.|$)/.exec(head)[1], changed: files.length, ahead: Number(/\[ahead (\d+)/.exec(head)?.[1] ?? 0) } : null;
 }
 // An agent's state in words: "Working for 3m", "Finished 5m ago".
 export function agentState(status, ms) {
