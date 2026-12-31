@@ -5,14 +5,14 @@
 //   agents: job {goal, terminal} · plan {tasks} · task {id, ...} · step {id, kind, text} then step {id, out, ok}
 //           ask {from, text, options?} · reply {from, text} · lead {...} · report {result, ...}
 import fs from "fs"; import os from "os"; import path from "path"; import { execFileSync } from "child_process"; import { pathToFileURL } from "url";
-import { claudeModels, mask, stepLine, parse, prune, current, taskOf, unanswered } from "./model.js";
+import { claudeModels, mask, stepLine, parse, prune, current, record, taskOf, unanswered } from "./model.js";
 
 export const dir = () => path.join(process.env.HERDR_APP_HOME ?? path.join(os.homedir(), ".config/herdr-app"), "data", "crew");
 const fail = (m) => { throw new Error(m); };
 const nap = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 
 // Several agents report at once: a lock folder makes each read-change-write whole.
-export function update(space, change) {
+export function update(space, change, keep = prune) {
   if (!/^[\w-]+$/.test(space ?? "")) fail("bad space id");
   fs.mkdirSync(dir(), { recursive: true });
   const file = path.join(dir(), `${space}.json`), lock = `${file}.lock`;
@@ -28,7 +28,7 @@ export function update(space, change) {
     const text = fs.existsSync(file) ? fs.readFileSync(file, "utf8") : '{"v":1,"jobs":[]}';
     const state = parse(text) ?? fail(`${file} is not readable; nothing was changed`);
     const out = change(state, current(state));
-    state.jobs = prune(state.jobs, Date.now());
+    state.jobs = keep(state.jobs, Date.now());
     fs.writeFileSync(`${file}.tmp`, JSON.stringify(state, null, 1)); fs.renameSync(`${file}.tmp`, file);
     return out;
   } finally { fs.rmdirSync(lock); }
@@ -36,6 +36,9 @@ export function update(space, change) {
 // A prompt a hook refused stays in the input box: empty it, so the next text does not land behind it.
 const clear = (terminal) => execFileSync("hc", ["keys", terminal, "ctrl+c"], { stdio: "ignore", timeout: 10000 });
 const send = (terminal, text) => execFileSync("hc", ["send", terminal, text], { stdio: ["ignore", "pipe", "pipe"], timeout: 20000 });
+// What an agent Crew started is doing; null for a terminal that is gone or, its name used again, is someone else's.
+const state = (space, terminal) => { try { const t = JSON.parse(execFileSync("hc", ["get", terminal, "--json"], { encoding: "utf8", timeout: 10000, stdio: ["ignore", "pipe", "ignore"] })); return t.state === "live" && t.argv?.some((a) => a.endsWith("launch.mjs")) && t.argv.includes(space) ? t.status?.state ?? "idle" : null; } catch { return null; } };
+const kill = (t) => execFileSync("hc", ["kill", t], { stdio: "ignore", timeout: 10000 });
 export const load = (space) => { try { return parse(fs.readFileSync(path.join(dir(), `${space}.json`), "utf8")); } catch { return null; } };
 // An agent waiting inside a crew tool picks messages up there; any other gets them typed into its terminal.
 const listens = (job, who) => { const pid = job.waits?.[who]; try { return Boolean(pid) && process.kill(pid, 0); } catch { return false; } };
@@ -182,6 +185,7 @@ export const commands = {
   },
   // A job for a real lead. The goal waits, as typed, in a private file until launch.mjs hands it over; the crew file keeps a masked copy.
   start(space, { goal, folder, roles, atOnce }) {
+    if (load(space)) commands.log(space);
     commands.job(space, { goal, folder, roles, atOnce });
     fs.writeFileSync(path.join(dir(), `${space}.goal`), String(goal), { mode: 0o600 });
   },
@@ -229,10 +233,24 @@ export const commands = {
   },
   // A round is over once the next one starts: its agents' sessions close and free their memory. "Resume session" opens one again.
   // One that is busy, or that the person opened again, stays.
-  close(space, stop = (t) => execFileSync("hc", ["kill", t], { stdio: "ignore", timeout: 10000 }), busy = (t) => { try { return ["working", "blocked"].includes(JSON.parse(execFileSync("hc", ["get", t, "--json"], { encoding: "utf8", timeout: 10000, stdio: ["ignore", "pipe", "ignore"] })).status?.state); } catch { return true; } }) {
+  close(space, stop = kill, busy = (t) => !["idle", "done"].includes(state(space, t))) {
     const job = read(space), old = job.tasks.filter((x) => (x.round ?? 1) < (job.round ?? 1) && x.ended && x.session && x.terminal && !x.closed && !busy(x.terminal));
     for (const x of old) try { stop(x.terminal); } catch {}
     if (old.length) update(space, (_s, j) => { for (const x of old) taskOf(j, x.id).closed = true; });
+  },
+  // The person says it is done: every session of the crew closes (they can be opened again) and the numbers go to the history.
+  finish(space, _a, stop = kill, look = (t) => state(space, t)) {
+    const job = read(space), live = [job.lead, ...job.tasks].filter((x) => x.terminal).map((x) => ({ x, now: look(x.terminal) })).filter((y) => y.now);
+    if (live.some((y) => y.x !== job.lead && ["working", "blocked"].includes(y.now))) fail("an agent is still at work: wait for it, or tell the lead to stop it");
+    update(space, (_s, j) => { j.finished = Date.now(); j.ended ??= j.finished; delete j.lead.now; delete j.waits; for (const x of j.tasks) if (x.session) x.closed = true; });
+    commands.log(space);
+    for (const y of live.reverse()) try { stop(y.x.terminal); } catch {}
+  },
+  reopen(space) { update(space, (_s, j) => { delete need(j).finished; }); },
+  // Files of older jobs are dropped, so what the history already has of those is better than what is left.
+  log(space) {
+    const jobs = load(space)?.jobs ?? [];
+    update("history", (h) => { jobs.forEach((job, i) => { const at = h.jobs.findIndex((x) => x.id === job.id && x.space === space); if (!job.tasks?.length || (at >= 0 && i < jobs.length - 1)) return; const now = JSON.parse(JSON.stringify(record(job, space)), (k, v) => (typeof v === "string" && !["id", "space"].includes(k) ? mask(v) : v)); if (at >= 0) h.jobs[at] = now; else h.jobs.push(now); }); }, (list) => list.slice(-500));
   },
   // The lead has read these results.
   told(space, { ids }) { update(space, (_s, j) => { for (const id of ids) { const x = taskOf(need(j), id); if (x) x.told = true; } }); },
@@ -267,7 +285,7 @@ export const commands = {
   reply(space, { from, text }) { update(space, (_s, j) => talk(need(j), from, "you", text)); },
   lead(space, { step, ...set }) { update(space, (_s, j) => { Object.assign(need(j).lead, set, step ? { now: line(mask(stepLine(step, true)), 160) } : {}); }); },
   // `next`: what the plan still has after this, for the button that goes on with it.
-  report(space, { next, ...set }) { update(space, (_s, j) => { need(j).report = set; if (next) j.later = next.slice(0, 40).map((s) => line(mask(s), 160)); j.ended = Date.now(); delete j.lead.now; delete j.waits; }); },
+  report(space, { next, ...set }) { update(space, (_s, j) => { need(j).report = set; if (next) j.later = next.slice(0, 40).map((s) => line(mask(s), 160)); j.ended = Date.now(); delete j.lead.now; delete j.waits; }); commands.log(space); },
 };
 
 if (import.meta.url === pathToFileURL(fs.realpathSync(process.argv[1] ?? "/")).href) {

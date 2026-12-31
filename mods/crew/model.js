@@ -66,7 +66,7 @@ export function needs(states) {
   const out = [];
   for (const [space, s] of Object.entries(states)) {
     const job = current(s);
-    if (!job) continue;
+    if (!job || job.finished) continue;
     if (planWaits(job)) out.push({ kind: "plan", space, at: job.planned ?? job.started, text: `Plan ready: ${plural(job.tasks.filter((x) => x.status === "queued").length, "task")}`, commits: job.tasks.some((x) => x.status === "queued" && x.commit), role: "lead" });
     for (const x of openFindings(job)) out.push({ kind: "findings", space, at: x.ended, text: `Review found ${foundLine(x.summary.findings)}`, task: x.id, role: "reviewer" });
     for (const q of openQuestions(job)) out.push({ kind: "question", space, at: q.at, text: q.text, q, role: taskOf(job, q.from)?.role ?? "lead" });
@@ -194,6 +194,7 @@ export function agentState(status, ms) {
 }
 export function headline(job) {
   if (!job) return null;
+  if (job.finished) return "Finished";
   const c = counts(job);
   if (planWaits(job)) return "Plan waiting for you";
   const open = openQuestions(job).length;
@@ -209,3 +210,24 @@ export function age(ms) {
 }
 export const short = (n) => (n < 1000 ? String(n) : n < 1e6 ? `${Math.round(n / 1000)}k` : `${(n / 1e6).toFixed(1)}M`);
 export const cap = (s) => (s ? s[0].toUpperCase() + s.slice(1) : "");
+
+// A job in numbers and its reports, for the summary and the history. It outlives the job itself, which goes after two weeks.
+export function record(job, space) {
+  const all = job.tasks ?? [], found = all.flatMap((x) => x.summary?.findings ?? []), use = {};
+  for (const [role, x] of [["lead", job.lead ?? {}], ...all.map((y) => [y.role, y])]) if (x.tokens || x.cached) { const k = `${role} ${x.ran ?? x.model ?? "?"}`, u = (use[k] ??= { role, model: x.ran ?? x.model ?? "?", tokens: 0, cached: 0 }); u.tokens += x.tokens ?? 0; u.cached += x.cached ?? 0; }
+  const said = [...(job.reports ?? []), ...(job.report ? [{ ...job.report, round: job.round ?? 1 }] : [])], rounds = [...new Set(all.map((x) => x.round ?? 1))].sort((x, y) => x - y);
+  return { id: job.id, space, name: jobName(job).slice(0, 120), started: job.started, ended: job.finished ?? job.ended ?? null, finished: job.finished ?? null, repos: [...new Set(all.map((x) => x.repo).filter(Boolean))],
+    tasks: all.length, done: all.filter((x) => x.status === "done").length, worked: all.reduce((n, x) => n + (x.started && x.ended ? x.ended - x.started : 0), 0),
+    files: new Set(all.flatMap((x) => (x.files ?? []).map((f) => `${x.root}/${f.path}`))).size, ...changes(job), found: found.length, serious: serious(found), fixed: all.reduce((n, x) => n + (x.decided?.fix?.length ?? 0), 0), asked: (job.questions ?? []).filter((q) => q.from === "lead").length,
+    use: Object.values(use), rounds: rounds.map((n) => ({ name: roundName(job, n), tasks: all.filter((x) => (x.round ?? 1) === n).length, done: all.filter((x) => (x.round ?? 1) === n && x.status === "done").length, result: said.findLast((r) => r.round === n)?.result ?? all.filter((x) => (x.round ?? 1) === n).findLast((x) => x.role === "worker" && x.summary)?.summary.result ?? "" })), left: job.report?.left ?? "", later: job.later ?? [] };
+}
+export const spent = (list, by) => { const out = new Map(); for (const u of list.flatMap((r) => r.use)) { const x = out.get(u[by]) ?? { key: u[by], tokens: 0, cached: 0 }; x.tokens += u.tokens; x.cached += u.cached; out.set(u[by], x); } return [...out.values()].sort((a, b) => b.tokens - a.tokens); };
+export const total = (list, key) => list.reduce((n, r) => n + (r[key] ?? 0), 0);
+// Tokens over time, each job on the day (or, over all time, the month) it ended. `days`: 7, 30 or 0 for everything.
+export function buckets(list, days, now) {
+  const at = (r) => r.ended ?? now, d = new Date(now), start = (i) => (days ? new Date(d.getFullYear(), d.getMonth(), d.getDate() - i) : new Date(d.getFullYear(), d.getMonth() - i, 1));
+  return Array.from({ length: days || 12 }, (_, k) => { const i = (days || 12) - 1 - k, from = start(i), to = start(i - 1), mine = list.filter((r) => at(r) >= from && at(r) < to); return { at: +from, jobs: mine.length, tokens: spent(mine, "role").reduce((n, x) => n + x.tokens, 0) }; });
+}
+export const since = (days, now) => { const d = new Date(now); return days ? +new Date(d.getFullYear(), d.getMonth(), d.getDate() - days + 1) : 0; };
+export const span = (ms) => { const m = Math.max(1, Math.round(ms / 60000)); return m < 60 ? `${m}m` : `${Math.floor(m / 60)}h${m % 60 ? ` ${m % 60}m` : ""}`; };
+export const day = (ms) => new Date(ms).toDateString().split(" ").slice(1, 3).reverse().map((x) => x.replace(/^0/, "")).join(" ");

@@ -1,6 +1,6 @@
 // Live crew files, and the calls that change them (always through crew.mjs, the one writer).
 import { appHome, checking, exec, notify, openOverlay, panes, readTextFile, run, setShared, shared, spaces, terminals, watchFolder, window } from "herdr";
-import { AT_ONCE, DEFAULT_ROLES, ROLES, ROLE_INFO, current, parse } from "./model.js";
+import { AT_ONCE, DEFAULT_ROLES, ROLES, ROLE_INFO, current, parse, record } from "./model.js";
 
 const DIR = () => `${appHome()}/data/crew`;
 const CLI = () => `${appHome()}/mods/crew/crew.mjs`;
@@ -23,9 +23,15 @@ export class Store {
     const ids = spaces().filter((s) => !s.machine).map((s) => s.id), next = {};
     // An unreadable file (half a write cannot happen: renames are whole) keeps what was shown.
     await Promise.all(ids.map(async (id) => { const text = await readTextFile(`${DIR()}/${id}.json`).catch(() => null); const s = text == null ? null : parse(text) ?? this.states[id]; if (s) next[id] = s; }));
+    this.past = parse(await readTextFile(`${DIR()}/history.json`).catch(() => "") ?? "")?.jobs ?? this.past ?? [];
     this.states = next; cx.notify();
   }
   job(space) { return current(this.states[space]); }
+  // Every job there is a record of, newest first; the ones still open as they are now.
+  history() {
+    const live = Object.entries(this.states).flatMap(([space, s]) => { const j = current(s); return j?.tasks?.length ? [{ ...record(j, space), open: !j.finished }] : []; }), known = new Set(live.map((x) => `${x.space} ${x.id}`));
+    return [...live, ...(this.past ?? []).filter((x) => !known.has(`${x.space} ${x.id}`))].sort((a, b) => (b.open ? Infinity : b.ended ?? b.started) - (a.open ? Infinity : a.ended ?? a.started) || b.started - a.started);
+  }
   // Runs one crew command; `key` marks the control busy until it lands. Resolves true when it worked.
   async act(cx, key, cmd, space, args) {
     if (this.busy.has(key)) return false;

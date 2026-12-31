@@ -2,17 +2,18 @@
 // Opening a task shows its whole story: what it was asked, what it did, what it changed.
 import { div, image } from "gpui-kit";
 import { TextView, h_flex, v_flex } from "gpui-base";
-import { run, settings, shared, spaces, theme, window } from "herdr";
-import { AT_ONCE, KINDS, ROLE_INFO, activity, age, chapterTitle, chapters, changes, clock, counts, decisions, firstLine, foundLine, gist, jobName, lasting, leadQuestions, modelName, nextName, nowTasks, openFindings, opening, openQuestions, plain, planWaits, plural, readable, short, stepLine, taskOf, repos, reviewers, roundName, roundShort, stages, taskState, toAccept, tokens, waitsFor } from "./model.js";
+import { panes, run, settings, shared, spaces, theme, window } from "herdr";
+import { AT_ONCE, KINDS, ROLE_INFO, activity, age, chapterTitle, chapters, changes, clock, counts, decisions, firstLine, foundLine, gist, jobName, lasting, leadQuestions, modelName, nextName, nowTasks, openFindings, opening, openQuestions, plain, planWaits, plural, readable, record, short, stepLine, taskOf, repos, reviewers, roundName, roundShort, stages, taskState, toAccept, tokens, waitsFor } from "./model.js";
 import { icon } from "./resolve.js";
 import { Composer, bindEnter } from "./compose.js";
 import { addNote, draftCommit, endReview, openDiff, openReview, reviewedRoots } from "./sidekick.js";
 import { Store, liveStatus, openRoles, peek, resume, startLead } from "./store.js";
+import { history, summary } from "./history.js";
 import { LABEL, button, card, clip, diffstat, facts, glyph, ico, legible, segments, tone } from "./ui.js";
 
 export class Board {
   constructor(cx) {
-    this.store = new Store(cx); this.fresh = false; this.pads = new Map(); this.open = new Set(); this.drop = new Map(); this.tab = "overview"; this.view = null; this.past = false; this.seen = shared("crew.focus")?.n;
+    this.store = new Store(cx); this.fresh = false; this.pads = new Map(); this.open = new Set(); this.drop = new Map(); this.tab = "overview"; this.view = null; this.page = null; this.period = 30; this.seen = shared("crew.focus")?.n;
     bindEnter(cx);
     cx.timer.every(150, (cx) => this.tick(cx));
     // Files change under a running worker, and in your own hands: the task on screen is read again from git.
@@ -25,7 +26,7 @@ export class Board {
   tick(cx) {
     const id = this.space;
     if (!id) return;
-    if (id !== this.was) { this.was = id; this.view = null; this.tab = "overview"; this.fresh = false; cx.notify(); }
+    if (id !== this.was) { this.was = id; this.view = null; this.tab = "overview"; this.fresh = false; this.page = null; cx.notify(); }
     const pad = (key, ...make) => { if (!this.pads.has(key)) { this.pads.set(key, new Composer(...make)); cx.notify(); } };
     pad(`goal ${id}`, "What should the lead do? You can also name a plan file.", (cx, text) => this.start(cx, id, text), [6, 16]);
     pad(`say ${id}`, "Tell the lead…", (cx, text) => this.store.act(cx, "say", "say", id, { to: "lead", text, about: this.view ?? undefined }), [1, 10]);
@@ -35,7 +36,7 @@ export class Board {
     if (ids.length && !this.store.busy.has("accept")) cx.spawn(async (cx) => { await this.store.act(cx, "accept", "accept", id, { ids, on: true }); });
     const f = shared("crew.focus");
     if (!f || f.space !== id || f.n === this.seen) return;
-    this.seen = f.n; this.fresh = false; this.show(cx, f.task ?? null);
+    this.seen = f.n; this.fresh = false; this.page = null; this.show(cx, f.task ?? null);
     if (f.question) this.pads.get(f.question)?.focus();
   }
   async start(cx, id, goal) {
@@ -43,7 +44,7 @@ export class Board {
     if (!space || !(await startLead(space, goal, last))) return false;
     for (let i = 0; i < 20 && this.store.job(id)?.id === old; i++) await new Promise((r) => cx.timer.after(250, r));
     if (this.space === id) { run("layout.select", { stack: "panel-body", child: "crew" }); run("layout.show", { id: "panel" }); } // the plan is what comes next
-    this.fresh = false; this.show(cx, null); return true;
+    this.fresh = false; this.page = null; this.show(cx, null); return true;
   }
   answer(cx, space, id, text) { return this.store.act(cx, id, "answer", space, { id, text }); }
   reread(cx, id) { if (taskOf(this.job, id)?.root) this.store.quiet(cx, "files", this.space, { id }); }
@@ -60,7 +61,7 @@ export class Board {
           .child(div().whitespace_normal().text_size(16).line_height("22px").font_semibold().text_color(t.foreground).child(name))
           .when(whole, (el) => el.child(div().whitespace_normal().text_size(12.5).line_height("18px").text_color(t.muted).child(job.goal)))
           .child(div().truncate().text_size(12).text_color(t.dim).child(`${now.length ? `${roundShort(job) ? `${roundShort(job)} · ` : ""}${done} of ${now.length} done · ` : ""}${age((job.ended ?? Date.now()) - job.started)} · ${short(tokens(job))} tokens`)))
-        .child(button(t, "roles", null, openRoles, { kind: "ghost", icon: "roles", tip: "Agents and models" })))
+        .child(this.toHistory(t)).child(button(t, "roles", null, openRoles, { kind: "ghost", icon: "roles", tip: "Agents and models" })))
       .when(now.length > 0, (el) => el.child(segments(t, now.map((x) => taskState(job, x)), 3)))
       .child(h_flex().ml(-10).gap(2).child(tab("overview", "Overview")).child(tab("activity", "Activity")).child(tab("changes", n ? `Changes · ${n}` : "Changes")));
   }
@@ -204,7 +205,7 @@ export class Board {
     if (job.report) return [this.report(t, job)];
     const on = now.filter((x) => x.status === "working").length, next = now.filter((x) => x.status === "queued").length, broken = now.filter((x) => x.status === "failed").length;
     if (now.length && !on && !next && !leadQuestions(job).length && lead !== "working") return [this.notice(t, { hot: true, title: broken ? `${plural(broken, "task")} did not finish` : "The tasks are done, without a report", text: `The lead stopped here. Let it ${broken ? "finish what is missing" : "check the work and report"}, or tell it below what you want instead.`,
-      acts: [button(t, "go-on", broken ? "Finish what is missing" : "Check and report", (cx) => cx.spawn(async (cx) => { await this.store.act(cx, "goon", "goon", id); }), { kind: "primary", busy: this.store.busy.has("goon"), tip: "The lead looks at where the job stands, finishes it and reports" }), ...(broken ? [] : this.commits(t, job, clip(firstLine(job.goal), 72)))] })];
+      acts: [button(t, "go-on", broken ? "Finish what is missing" : "Check and report", (cx) => cx.spawn(async (cx) => { await this.store.act(cx, "goon", "goon", id); }), { kind: "primary", busy: this.store.busy.has("goon"), tip: "The lead looks at where the job stands, finishes it and reports" }), ...(broken ? [] : this.commits(t, job, clip(firstLine(job.goal), 72))), button(t, "finish", "Finish job", (cx) => this.finish(cx, job), { kind: "ghost", icon: "check", busy: this.store.busy.has("finish"), tip: "Closes the crew and shows the summary. You can reopen it" })] })];
     return [this.notice(t, { title: !now.length ? "The lead is getting to know the project" : on ? `${plural(on, "agent")} at work${next ? `, ${plural(next, "task")} to go` : ""}` : "The lead looks at the results", text: !now.length ? "The plan shows up here, usually within a minute." : leadQuestions(job).length ? "The lead is answering a question from one of them." : "You don't have to do anything. The lead reports here, or asks you." })];
   }
   notice(t, { hot, title, text, acts = [] }) {
@@ -255,14 +256,14 @@ export class Board {
     const r = job.report, d = changes(job), wait = toAccept(job), id = this.space, more = job.later?.length ?? 0, busy = this.store.busy.has("next"), found = reviewers(job).filter((x) => x.summary), fold = (key, title, hint, body) => this.fold(t, `report-${key}`, title, hint, body);
     const go = (all) => (cx) => cx.spawn(async (cx) => { const closed = !liveStatus(job.lead.terminal); if ((await this.store.act(cx, "next", "next", id, { all, closed })) && closed) resume(spaces().find((y) => y.id === id), "lead", "Lead"); });
     return card(t, v_flex().id("report").p(16).pb(6).gap(12).mb(8))
-      .child(v_flex().gap(6).child(this.turn(t, true, d.add + d.del ? `+${d.add} −${d.del}` : null)).child(div().whitespace_normal().text_size(15).line_height("21px").font_semibold().text_color(t.foreground).child(more ? `${roundShort(job) || "This part"} is finished` : "The job is finished")).child(this.prose(t, `result-${job.id}`, r.result, 220, 13)))
+      .child(v_flex().gap(6).child(this.turn(t, true, d.add + d.del ? `+${d.add} −${d.del}` : null)).child(div().whitespace_normal().text_size(15).line_height("21px").font_semibold().text_color(t.foreground).child(more ? `${roundShort(job) || "This part"} is done` : "Everything planned is done")).child(this.prose(t, `result-${job.id}`, r.result, 220, 13)))
       .when(more > 0, (el) => el.child(div().whitespace_normal().text_size(12.5).line_height("18px").text_color(t.muted).child(`Next: ${job.later[0]}`)))
       .child(h_flex().flex_wrap().gap(7).items_center()
         .when(more > 0, (el) => el.child(button(t, "next", `Continue to ${nextName(job) === "Next round" ? "the next part" : nextName(job)}`, go(false), { kind: "primary", busy, tip: "The same lead plans it, and shows you the tasks before anything starts" })))
         .when(wait.length > 0, (el) => el.child(button(t, "next-task", `Check ${plural(wait.length, "change")}`, (cx) => this.show(cx, wait[0].id), { kind: more ? "soft" : "primary", icon: "diff", tip: "Opens the first one. Accepting it opens the next" })))
         .children(this.commits(t, job, r.commit ?? clip(firstLine(job.goal), 72)))
         .when(more > 1, (el) => el.child(button(t, "next-all", "Run everything left", go(true), { kind: "ghost", off: busy, tip: "Every part starts without asking. You can take this back" })))
-        .when(!more, (el) => el.child(button(t, "new-job", "New job", (cx) => { this.fresh = true; this.pads.get(`goal ${id}`)?.focus(); cx.notify(); }, { kind: "ghost", icon: "plus" }))))
+        .child(button(t, "finish", "Finish job", (cx) => this.finish(cx, job), { kind: more || wait.length ? "ghost" : "primary", icon: "check", busy: this.store.busy.has("finish"), tip: "Closes the crew and shows the summary: results, time and AI used. You can reopen it" })))
       .child(v_flex()
         .when(Boolean(r.left), (el) => el.child(fold("left", "Still to do", gist(r.left), () => v_flex().gap(6).child(this.prose(t, "report-left-text", r.left, 400)).child(h_flex().child(button(t, "report-left", "Add to Notes", () => addNote(id, r.left), { icon: "note" }))))))
         .when(Boolean(r.tests), (el) => el.child(fold("tests", "How it was checked", gist(r.tests), () => this.prose(t, "report-tests-text", r.tests, 400))))
@@ -402,13 +403,14 @@ export class Board {
       .when(Boolean(fate), (el) => el.child(h_flex().gap(7).items_start().text_size(12).line_height("17px").text_color(m.reply ? t.ansi2 : t.muted).child(div().pt(2).child(m.reply ? ico("check", 13) : waits ? ico("spinner", 13).spin(1100) : ico("queued", 13))).child(div().flex_1().min_w(0).whitespace_normal().child(fate))));
   }
 
-  earlier(t) {
-    const old = (this.store.states[this.space]?.jobs ?? []).slice(0, -1).reverse();
-    if (!old.length) return null;
-    return v_flex().flex_none().gap(2).pt(4)
-      .child(h_flex().id("earlier").h(28).px(8).gap(6).items_center().cursor_pointer().text_size(12).text_color(t.dim).hover((s) => s.text_color(t.foreground)).on_click((_e, cx) => { this.past = !this.past; cx.notify(); }).child(ico(this.past ? "down" : "right", 12)).child(`Earlier jobs · ${old.length}`))
-      .when(this.past, (el) => el.children(old.map((j) => v_flex().px(18).py(6).gap(2).child(h_flex().gap(8).child(div().flex_1().min_w(0).truncate().text_size(12.5).text_color(t.muted).child(firstLine(j.goal))).child(div().flex_none().text_size(11.5).text_color(t.dim).child(`${age(Date.now() - (j.ended ?? j.started))} ago`))).when(Boolean(j.report), (x) => x.child(div().whitespace_normal().text_size(12).line_height("17px").text_color(t.dim).child(j.report.result))).when(Boolean(j.lead?.session), (x) => x.child(h_flex().pt(2).child(button(t, `old-${j.id}`, "Resume session", () => resume(spaces().find((y) => y.active), { job: j.id }, "Earlier lead"), { icon: "terminal", tip: "Opens this job's Claude session again" })))))));
+  // The job is over when you say so. Its sessions close, and this panel turns into its summary.
+  finish(cx, job) {
+    const tab = panes().find((p) => p.terminal && p.terminal === job.lead.terminal)?.tab, id = this.space;
+    cx.spawn(async (cx) => { if ((await this.store.act(cx, "finish", "finish", id)) && tab) run("tab.close", { id: tab, confirmed: true }); });
   }
+  reopen(cx, job) { const id = this.space; cx.spawn(async (cx) => { if (await this.store.act(cx, "reopen", "reopen", id)) resume(spaces().find((y) => y.id === id), "lead", "Lead"); }); }
+  toHistory(t) { return button(t, "history", null, (cx) => { this.page = "history"; cx.notify(); }, { kind: "ghost", icon: "history", tip: "History: every job, and what it used" }); }
+
 
   // A lead starts only when asked: opening a space costs nothing.
   begin(t, job) {
@@ -418,8 +420,9 @@ export class Board {
     if (machine) return v_flex().p(20).child(div().whitespace_normal().text_size(13).text_color(t.muted).child("Crew works in spaces on this computer only."));
     return v_flex().size_full().p(20).gap(18)
       .child(h_flex().items_start().child(v_flex().flex_1().min_w(0).gap(3).child(div().text_size(18).line_height("24px").font_semibold().text_color(t.foreground).child(job ? "New job" : "Start a crew")).child(div().whitespace_normal().text_size(12.5).line_height("18px").text_color(t.dim).child("Describe the outcome in any language, or name a plan you already have. The lead waits for your approval.")))
-        .child(button(t, "roles-begin", null, openRoles, { kind: "ghost", icon: "roles", tip: "Agents and models" })))
+        .child(this.toHistory(t)).child(button(t, "roles-begin", null, openRoles, { kind: "ghost", icon: "roles", tip: "Agents and models" })))
       .when(Boolean(this.pads.get(`goal ${this.space}`)), (el) => el.child(this.pads.get(`goal ${this.space}`).render(t, "goal", "Start")))
+      .when(this.store.history().length > 0, (el) => { const all = this.store.history(); return el.child(h_flex().id("to-history").px(13).py(11).gap(11).items_center().rounded(12).bg(t.foreground + "0a").border(1).border_color(t.foreground + "12").cursor_pointer().hover((h) => h.bg(t.hover)).on_click((_e, cx) => { this.page = "history"; cx.notify(); }).child(ico("history", 15).text_color(t.accent)).child(v_flex().flex_1().min_w(0).child(div().text_size(13).font_medium().text_color(t.foreground).child("History")).child(div().truncate().text_size(12).text_color(t.dim).child(`${plural(all.length, "job")} · last: ${all[0].name}`))).child(ico("right", 13).text_color(t.dim))); })
       .child(v_flex().gap(13).child(step("lead", "The lead plans", "It splits the job into rounds, or follows your own plan file, and picks who does what.")).child(step("worker", "Workers do the tasks", "You see every step, file and test result, and review each change.")).child(step("question", "You only talk to the lead", "Workers report to it and ask it. It brings you the decisions that are yours, here or in the sidebar.")))
       .when(Boolean(job), (el) => el.child(h_flex().child(button(t, "back", "Back to the last job", (cx) => { this.fresh = false; cx.notify(); }, { kind: "ghost" }))));
   }
@@ -427,9 +430,16 @@ export class Board {
   render() {
     const t = legible(theme()), job = this.job;
     const root = v_flex().id("crew-board").size_full().min_h(0).bg(t.background);
-    if (!job || this.fresh) return root.child(this.begin(t, job));
-    const x = taskOf(job, this.view), past = this.earlier(t);
     const body = (id) => v_flex().id(id).flex_1().min_h(0).px(10).pt(10).pb(14).gap(4).overflow_y_scrollbar().mode("hover");
+    const bar = (label, to, right) => h_flex().flex_none().h(44).px(8).gap(4).items_center().child(button(t, "back-all", label, (cx) => { to(cx); cx.notify(); }, { kind: "ghost", icon: "back" })).child(div().flex_1()).when(Boolean(right), (el) => el.child(right));
+    if (this.page) {
+      const list = this.store.history(), r = list.find((y) => y.space === this.page.space && y.id === this.page.id), kept = r && this.store.states[r.space]?.jobs.find((j) => j.id === r.id), here = r && r.space === this.space;
+      if (r) return root.child(bar("History", () => { this.page = "history"; })).child(body("job-body").px(18).child(summary(this, t, r, [...(r.open && spaces().some((y) => y.id === r.space) ? [button(t, "go-there", "Open this job", (cx) => { this.page = null; if (!here) run("space.select", { id: r.space }); cx.notify(); }, { kind: "primary" })] : []), ...(!r.open && here && kept?.lead?.session ? [button(t, "old-lead", "Open the lead's session", () => resume(spaces().find((y) => y.active), { job: r.id }, "Earlier lead"), { icon: "terminal", tip: "To read it, or ask it something" })] : [])])));
+      return root.child(bar(job ? "Back to the job" : "Back", () => { this.page = null; })).child(body("history-body").px(18).child(history(this, t, list)));
+    }
+    if (!job || this.fresh) return root.child(this.begin(t, job));
+    if (job.finished) return root.child(h_flex().flex_none().h(44).px(8).items_center().child(div().flex_1()).child(this.toHistory(t))).child(body("finished-body").px(18).child(summary(this, t, record(job, this.space), [button(t, "new-job", "New job", (cx) => { this.fresh = true; this.pads.get(`goal ${this.space}`)?.focus(); cx.notify(); }, { kind: "primary", icon: "plus" }), ...this.commits(t, job, job.report?.commit ?? clip(firstLine(job.goal), 72)), button(t, "reopen", "Reopen", (cx) => this.reopen(cx, job), { kind: "ghost", busy: this.store.busy.has("reopen"), tip: "Opens the lead again, with everything it knew" })])));
+    const x = taskOf(job, this.view);
     if (x) return root.child(h_flex().flex_none().h(44).px(8).gap(4).items_center().child(button(t, "back-all", "All tasks", (cx) => this.show(cx, null), { kind: "ghost", icon: "back" })).child(div().flex_1()).child(div().px(8).text_size(12).text_color(t.dim).child(`${job.tasks.indexOf(x) + 1} of ${job.tasks.length}`)))
       .child(body(`task-body-${x.id}`).px(18).child(this.detail(t, job, x))).when(openFindings(job).includes(x), (el) => el.child(this.verdict(t, job, x))).child(this.composer(t, job));
     root.child(this.header(t, job));
@@ -440,8 +450,7 @@ export class Board {
       root.child(body("crew-body").children(this.now(t, job))
         .when(list.length > 0, (el) => el.child(title(roundName(job)))).children(this.flow(t, list, (y, last) => this.task(t, job, y, last)))
         .when(job.tasks.length > 0, (el) => el.child(title("The whole job"))).children(this.before(t, job)).children(this.decided(t, job))
-        .when(!planWaits(job) && Boolean(job.later?.length), (el) => el.child(this.after(t, job)))
-        .when(Boolean(past), (el) => el.child(past)));
+        .when(!planWaits(job) && Boolean(job.later?.length), (el) => el.child(this.after(t, job))));
       if (!openQuestions(job).length && openFindings(job).length) root.child(this.verdict(t, job, openFindings(job)[0]));
     }
     // The lead's terminal is gone, so nothing moves the job on until its session is open again.

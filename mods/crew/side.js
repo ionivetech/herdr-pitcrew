@@ -32,7 +32,7 @@ export class Side {
   // For Sidekick's top bar: which spaces wait for an answer, and a colour for each new space. Written only when it changed.
   publish() {
     const all = spaces(), waiting = {}, colors = { ...(shared("space.colors") ?? {}) };
-    all.forEach((s, i) => { const job = this.store.job(s.id); if (planWaits(job) || openQuestions(job).length || openFindings(job).length) waiting[s.id] = true; colors[s.id] ??= TOKENS[i % TOKENS.length]; });
+    all.forEach((s, i) => { const job = this.store.job(s.id); if (!job?.finished && (planWaits(job) || openQuestions(job).length || openFindings(job).length)) waiting[s.id] = true; colors[s.id] ??= TOKENS[i % TOKENS.length]; });
     for (const [key, v] of [["crew.waiting", waiting], ["space.colors", colors]]) if (JSON.stringify(v) !== JSON.stringify(shared(key) ?? {})) setShared(key, v);
   }
 
@@ -103,7 +103,7 @@ export class Side {
 
   // A space, and under it everything that runs there. The shown one also lists its crew's tasks.
   space(t, s, i, known) {
-    const job = this.store.job(s.id), part = nowTasks(job), now = Date.now(), others = this.others(t, s, known), git = this.git.get(s.id), root = this.repo(s), base = (p) => p.split("/").filter(Boolean).at(-1);
+    const last = this.store.job(s.id), job = last?.finished ? null : last, part = nowTasks(job), now = Date.now(), others = this.others(t, s, known), git = this.git.get(s.id), root = this.repo(s), base = (p) => p.split("/").filter(Boolean).at(-1);
     const where = git ? [s.branch ? null : base(root), git.branch].filter(Boolean).join(" · ") : s.branch ?? this.folder(s)?.replace(home(), "~");
     const menu = () => openOverlay({ mod: "sheet-side", kind: "popup", width: 220, height: 260, props: { menu: "space", space: s.id } });
     const said = !job ? null : planWaits(job) ? "Plan waiting for you" : job.report || openQuestions(job).length || openFindings(job).length || !s.active ? headline(job) : job.lead.now, waits = planWaits(job) || openQuestions(job).length || openFindings(job).length;

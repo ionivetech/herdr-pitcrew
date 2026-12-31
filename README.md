@@ -84,6 +84,7 @@ Keys below are the macOS ones. On Windows and Linux, see [Shortcuts](#shortcuts)
 - **Any language:** agents write in the language you write in. The buttons and labels are in English.
 - **Part of the rest:** a task's changes open in Git's diff and review, Commit… fills the commit box of the right repo, and what is left can go to Notes.
 - **Real sessions:** each job gets a new Claude Code session for its lead and one for each task. Your own settings, hooks and permission mode stay in force. When a round starts, the finished sessions of earlier rounds close to free memory. Resume opens them again, for as long as Claude Code keeps its transcripts (30 days by default).
+- **Finish and history:** **Finish job** closes the crew's sessions and shows a summary: what each round did, files, time, review problems, what is left, and the tokens each model and role used. You can reopen the job. **History** (the clock icon) has every job from all spaces, with totals for 7 days, 30 days or all time. Both only count what Crew already saved, so they cost no tokens.
 - **Agents and models:** pick a model for lead, scout, worker and reviewer from the ones your Claude Code knows: always the newest of a family, or one exact version. A finished task shows the version that ran. Up to 3 tasks run at the same time; set it from 1 to 8. Two workers never change the same repo at the same time. `git commit` and `git push` from a crew agent are refused: you do that from the Git panel.
 - **Writing:** Enter sends and <kbd>Shift</kbd><kbd>Enter</kbd> starts a new line, as in the terminal. Many lines, files, and pasted or dropped images.
 
@@ -257,7 +258,7 @@ Hints inside the panels read your `keys.json`, so they show your own keys if you
 ## Privacy and safety
 
 - **Network only when you ask.** The API Client sends a request (with `curl`) when you send one, including from Try it. Git fetch, pull and push run when you click them. The mods make no other network calls; the Claude Code sessions that Crew starts use the network as they always do.
-- Crew keeps one JSON file per space in `data/crew/` of your Herdr folder: the last 20 jobs, up to 14 days. Likely secrets and personal data are masked before they are saved. Pasted images stay in `data/crew-images/` for 14 days.
+- Crew keeps one JSON file per space in `data/crew/` of your Herdr folder: the last 20 jobs, up to 14 days. `history.json` there keeps a short summary of up to 500 jobs, with no end date; delete the file to clear it. Likely secrets and personal data are masked before they are saved. Pasted images stay in `data/crew-images/` for 14 days.
 - AI usage reads local files: `~/.claude/herdr-usage.json`, written by your statusline, and Codex's own session logs. They hold limits only, no tokens.
 - Git: discard, drop stash, delete branch, undo commit and merge abort need a second click. There is no `reset --hard`, force push or `clean -fd`.
 - Git: a commit is checked for conflict markers and likely secrets first, files with conflict markers are not staged, and Stage all leaves out new files that look like secrets.
