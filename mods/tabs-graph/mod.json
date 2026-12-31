@@ -8,6 +8,12 @@
   "palette": [
     {
       "group": "Panels",
+      "title": "Open Crew",
+      "command": "tabs-graph.panel-crew-open",
+      "words": "crew lead workers agents plan orchestration"
+    },
+    {
+      "group": "Panels",
       "title": "Open Git panel",
       "command": "tabs-graph.panel-graph-open",
       "words": "git graph changes"

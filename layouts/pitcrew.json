@@ -30,32 +30,14 @@
               "window_drag": true
             },
             {
-              "id": "sidebar-lists",
-              "type": "column",
-              "children": [
-                {
-                  "id": "spaces",
-                  "type": "block",
-                  "content": {
-                    "mod": "spaces"
-                  },
-                  "size": {
-                    "weight": 1
-                  },
-                  "min": 90
-                },
-                {
-                  "id": "agents",
-                  "type": "block",
-                  "content": {
-                    "mod": "agents"
-                  },
-                  "size": {
-                    "weight": 1
-                  },
-                  "min": 90
+              "id": "crew-side",
+              "type": "block",
+              "content": {
+                "mod": "crew",
+                "props": {
+                  "part": "side"
                 }
-              ]
+              }
             },
             {
               "id": "sidebar-footer",
@@ -72,7 +54,7 @@
             }
           ],
           "size": {
-            "px": 268
+            "px": 312
           },
           "min": 44,
           "max": 480,
@@ -136,6 +118,16 @@
                       "type": "stack",
                       "children": [
                         {
+                          "id": "crew",
+                          "type": "block",
+                          "content": {
+                            "mod": "crew",
+                            "props": {
+                              "part": "board"
+                            }
+                          }
+                        },
+                        {
                           "id": "graph",
                           "type": "block",
                           "content": {
@@ -175,7 +167,7 @@
                     }
                   ],
                   "size": {
-                    "px": 420
+                    "px": 460
                   },
                   "min": 280,
                   "max": 900,

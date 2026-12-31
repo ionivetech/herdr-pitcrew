@@ -148,35 +148,39 @@ export class DiffTab {
 
   sh(script, args) { return shx(["-c", script, "_", ...args], { cwd: this.spec.root, on: this.spec.on, timeout: 30000 }); }
 
-  async undoLast(cx) {
+  undoLast(cx) {
     const undo = this.undo;
     if (!undo || this.applying) return;
     this.undo = null; this.applying = true; cx.notify();
-    try { this.note = await undoDiscard((a, b) => this.sh(a, b), undo); } catch (e) { this.note = String(e?.message ?? e); }
-    this.raw = null; await this.load(); this.applying = false; cx.notify();
+    cx.spawn(async (cx) => { // a click's cx dies at the first await
+      try { this.note = await undoDiscard((a, b) => this.sh(a, b), undo); } catch (e) { this.note = String(e?.message ?? e); }
+      this.raw = null; await this.load(); this.applying = false; cx.notify();
+    });
   }
 
-  async applyPatch(patch, reverse, cx, cached = true, keep = false) {
+  applyPatch(patch, reverse, cx, cached = true, keep = false) {
     const s = this.spec;
     if (this.applying) return;
     this.applying = true; cx.notify();
-    const tmp = `${appHome()}/.hunk-${Date.now()}.patch`;
-    try {
-      await writeTextFile(tmp, patch, null);
-      const sh = (a, b) => this.sh(a, b), id = String(Date.now());
-      this.undo = null;
-      if (keep) await saveForUndo(sh, s.path, id); // throws: nothing is discarded without a copy
-      const r = await exec("git", ["-c", "core.fsmonitor=false", "apply", ...(cached ? ["--cached"] : []), "--recount", "--whitespace=nowarn", ...(reverse ? ["-R"] : []), tmp], { cwd: s.root });
-      this.note = r.code === 0 ? null : msgOf(r);
-      if (r.code === 0 && keep) this.undo = { path: s.path, id, after: await stateOf(sh, s.path) };
-      if (r.code === 0 && s.kind === "untracked") { // now in the index: from here on it is a working-tree diff
-        const reg = { ...(shared(REG) ?? {}) }; delete reg[keyOf(s)];
-        this.spec = { ...s, kind: "unstaged", status: "A", label: "Changes" };
-        if (this.id) setShared(REG, { ...reg, [keyOf(this.spec)]: this.id });
-      }
-    } catch (e) { this.note = String(e?.message ?? e); }
-    await unix("rm", ["-f", tmp]).catch(() => {});
-    this.raw = null; await this.load(); this.applying = false; cx.notify();
+    cx.spawn(async (cx) => { // a click's cx dies at the first await
+      const tmp = `${appHome()}/.hunk-${Date.now()}.patch`;
+      try {
+        await writeTextFile(tmp, patch, null);
+        const sh = (a, b) => this.sh(a, b), id = String(Date.now());
+        this.undo = null;
+        if (keep) await saveForUndo(sh, s.path, id); // throws: nothing is discarded without a copy
+        const r = await exec("git", ["-c", "core.fsmonitor=false", "apply", ...(cached ? ["--cached"] : []), "--recount", "--whitespace=nowarn", ...(reverse ? ["-R"] : []), tmp], { cwd: s.root });
+        this.note = r.code === 0 ? null : msgOf(r);
+        if (r.code === 0 && keep) this.undo = { path: s.path, id, after: await stateOf(sh, s.path) };
+        if (r.code === 0 && s.kind === "untracked") { // now in the index: from here on it is a working-tree diff
+          const reg = { ...(shared(REG) ?? {}) }; delete reg[keyOf(s)];
+          this.spec = { ...s, kind: "unstaged", status: "A", label: "Changes" };
+          if (this.id) setShared(REG, { ...reg, [keyOf(this.spec)]: this.id });
+        }
+      } catch (e) { this.note = String(e?.message ?? e); }
+      await unix("rm", ["-f", tmp]).catch(() => {});
+      this.raw = null; await this.load(); this.applying = false; cx.notify();
+    });
   }
 
   // Gutter click: toggle one changed line; shift-click: select every changed line from the last one clicked.
@@ -207,33 +211,37 @@ export class DiffTab {
   }
 
   // Writes the file with block `idx` resolved, only if it is still the text this view read.
-  async resolve(idx, choice, cx) {
+  resolve(idx, choice, cx) {
     const s = this.spec, before = this.ctext;
     if (this.applying || before == null) return;
     this.applying = true; cx.notify();
-    const next = resolveConflict(before, idx, choice);
-    try {
-      await writeTextFile(`${s.root}/${s.path}`, next, before);
-      this.ctext = next; this.cparsed = parseConflicts(next); this.note = null;
-    } catch {
-      this.ctext = undefined; await this.loadConflict();
-      this.note = "The file changed on disk, so nothing was written. It is reloaded: check the blocks and try again.";
-    }
-    this.applying = false; cx.notify();
+    cx.spawn(async (cx) => { // a click's cx dies at the first await
+      const next = resolveConflict(before, idx, choice);
+      try {
+        await writeTextFile(`${s.root}/${s.path}`, next, before);
+        this.ctext = next; this.cparsed = parseConflicts(next); this.note = null;
+      } catch {
+        this.ctext = undefined; await this.loadConflict();
+        this.note = "The file changed on disk, so nothing was written. It is reloaded: check the blocks and try again.";
+      }
+      this.applying = false; cx.notify();
+    });
   }
 
   // `git add` (a missing file: the deletion), which tells git the conflict is resolved.
-  async markResolved(cx) {
+  markResolved(cx) {
     const s = this.spec;
     if (this.applying) return;
     this.applying = true; cx.notify();
-    try {
-      if ((await markerFiles((a, b) => this.sh(a, b), [s.path])).length) { this.note = "It still has conflict markers, so it was not staged."; this.ctext = undefined; await this.loadConflict(); this.applying = false; cx.notify(); return; }
-      const r = await exec("git", ["-c", "core.fsmonitor=false", "add", "-A", "--", s.path], { cwd: s.root, on: s.on });
-      this.note = r.code === 0 ? null : msgOf(r);
-      if (r.code === 0) notify({ title: "Marked resolved", body: s.path, level: "success", timeout: 2000 });
-    } catch (e) { this.note = String(e?.message ?? e); }
-    await this.loadConflict(); this.applying = false; cx.notify();
+    cx.spawn(async (cx) => { // a click's cx dies at the first await
+      try {
+        if ((await markerFiles((a, b) => this.sh(a, b), [s.path])).length) { this.note = "It still has conflict markers, so it was not staged."; this.ctext = undefined; await this.loadConflict(); this.applying = false; cx.notify(); return; }
+        const r = await exec("git", ["-c", "core.fsmonitor=false", "add", "-A", "--", s.path], { cwd: s.root, on: s.on });
+        this.note = r.code === 0 ? null : msgOf(r);
+        if (r.code === 0) notify({ title: "Marked resolved", body: s.path, level: "success", timeout: 2000 });
+      } catch (e) { this.note = String(e?.message ?? e); }
+      await this.loadConflict(); this.applying = false; cx.notify();
+    });
   }
 
   conflictView(t, u, mono) {

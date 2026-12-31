@@ -130,7 +130,7 @@ export class CommitTab {
       .child(div().relative().flex_none().mb(6).child(header).child(div().absolute().bottom(0).left(0).right(0).child(u.progress(busy))))
       .when(!!this.note, (el) => el.child(div().h(8).flex_none()).child(u.banner("danger", this.note, [u.iconButton("cm-note-x", "close", (cx) => { this.note = null; cx.notify(); }, { tip: "Dismiss" })], { id: "cm-note" })))
       .when(!!this.ask, (el) => { const a = this.ask; return el.child(u.banner("warning", a.title, [u.confirm("cm-ask", a.label, true, (_v, cx) => { this.ask = null; cx.notify(); }, (cx) => this.act(a.name, a.args, cx))], { id: "cm-ask-bar" })); })
-      .when(!!body, (el) => el.child(div().id("cm-msg").flex_none().max_h(160).px(GT).pb(10).overflow_y_scrollbar()
+      .when(!!body, (el) => el.child(div().id("cm-msg").flex_none().max_h(160).px(GT).pb(10).overflow_y_scroll()
         .child(div().text_size(TYPE.body).text_color(t.muted).whitespace_normal().child(body))))
       .when(files.length > 0, (el) => el.child(u.section("Files", { count: files.length, action: h_flex().gap(6)
         .child(div().text_size(TYPE.meta).text_color(t.success).child(`+${adds}`)).child(div().text_size(TYPE.meta).text_color(t.danger).child(`−${dels}`)) })))

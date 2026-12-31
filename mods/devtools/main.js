@@ -319,12 +319,14 @@ export default class Dev extends View {
     });
   }
 
-  async stopTask(key, cx) {
+  stopTask(key, cx) {
     const r = this.runs.get(key), pane = panes().find((p) => p.tab === r?.tab && p.terminal);
     if (!pane) return;
     r.stopped = true; // a task you stopped is not a failed one
-    const out = await hc(["keys", pane.terminal, "ctrl+c"]).catch((e) => ({ code: 1, stderr: String(e) }));
-    if (out.code !== 0) { r.stopped = false; this.error = `Could not stop it: ${(out.stderr || "").trim()}`; cx.notify(); }
+    cx.spawn(async (cx) => { // a click's cx dies at the first await
+      const out = await hc(["keys", pane.terminal, "ctrl+c"]).catch((e) => ({ code: 1, stderr: String(e) }));
+      if (out.code !== 0) { r.stopped = false; this.error = `Could not stop it: ${(out.stderr || "").trim()}`; cx.notify(); }
+    });
   }
   restartTask(group, item, cx) {
     const tab = this.runs.get(`${this.tasksDir}|${group.kind}|${item.name}`)?.tab;
@@ -335,14 +337,16 @@ export default class Dev extends View {
   runFailed(cx) { for (const r of this.failedRuns()) this.restartTask(r.group, r.item, cx); }
 
   // The end of a failed task's terminal, into Notes, where you choose the agent.
-  async sendTask(key, cx) {
-    const r = this.runs.get(key), pane = panes().find((p) => p.tab === r?.tab && p.terminal);
-    const fail = (why) => { this.error = why; cx.notify(); };
-    if (!pane) return fail("Its terminal tab is closed, so there is no output to send.");
-    const space = spaces().find((s) => s.active)?.id;
-    const out = await hc(["read", pane.terminal, "--lines", "50"]).catch((e) => ({ code: 1, stderr: String(e), stdout: "" }));
-    if (out.code !== 0) return fail(`Could not read its terminal: ${(out.stderr || "").trim()}`);
-    toAgent(taskReport(r.item.name, r.code, maskSecrets(out.stdout)), space); // masked before it is cut, so no secret is split
+  sendTask(key, cx) {
+    cx.spawn(async (cx) => { // a click's cx dies at the first await
+      const r = this.runs.get(key), pane = panes().find((p) => p.tab === r?.tab && p.terminal);
+      const fail = (why) => { this.error = why; cx.notify(); };
+      if (!pane) return fail("Its terminal tab is closed, so there is no output to send.");
+      const space = spaces().find((s) => s.active)?.id;
+      const out = await hc(["read", pane.terminal, "--lines", "50"]).catch((e) => ({ code: 1, stderr: String(e), stdout: "" }));
+      if (out.code !== 0) return fail(`Could not read its terminal: ${(out.stderr || "").trim()}`);
+      toAgent(taskReport(r.item.name, r.code, maskSecrets(out.stdout)), space); // masked before it is cut, so no secret is split
+    });
   }
 
   sendProblem(p) { toAgent(problemReport(p), spaces().find((s) => s.active)?.id); }

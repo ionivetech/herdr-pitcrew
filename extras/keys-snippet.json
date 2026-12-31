@@ -3,6 +3,7 @@
     "cmd-o": "mod.open:quick-open",
     "cmd-shift-o": "mod.open:scratch",
     "cmd-e": "mod.open:projects",
+    "cmd-shift-c": "tabs-graph.panel-crew",
     "cmd-shift-g": "tabs-graph.panel-graph",
     "cmd-shift-e": "tabs-graph.panel-editor",
     "cmd-shift-r": "tabs-graph.panel-dev",

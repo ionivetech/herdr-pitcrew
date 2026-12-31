@@ -9,7 +9,7 @@ const load = (src) => import(`data:text/javascript,${encodeURIComponent(src)}`);
 const read = (f) => fs.readFileSync(new URL(`../mods/git-panel/${f}`, import.meta.url), "utf8");
 const g = await load(read("guard.js"));
 
-const dir = fs.mkdtempSync(path.join(os.tmpdir(), "sidekick-git-"));
+const dir = fs.mkdtempSync(path.join(os.tmpdir(), "pitcrew-git-"));
 const env = { ...process.env, GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1", GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@example.invalid", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@example.invalid" };
 const exec = (cmd, args) => new Promise((done) => execFile(cmd, args, { cwd: dir, env, maxBuffer: 64 << 20 }, (e, stdout, stderr) => done({ code: e ? e.code ?? 1 : 0, stdout, stderr })));
 const git = (args) => exec("git", args);
