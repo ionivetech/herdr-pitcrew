@@ -21,11 +21,11 @@ const tail = (s) => String(s ?? "").trim().split("\n").slice(-12).join("\n").sli
 
 // Tokens this session added (input, cache writes and output, each message once); what was read back from the cache is kept apart.
 function usage(file) {
-  const seen = new Map();
-  try { for (const l of fs.readFileSync(file, "utf8").split("\n")) { if (!l.includes('"usage"')) continue; try { const m = JSON.parse(l).message; if (m?.usage) seen.set(m.id, m.usage); } catch {} } } catch { return {}; }
+  const seen = new Map(); let ran;
+  try { for (const l of fs.readFileSync(file, "utf8").split("\n")) { if (!l.includes('"usage"')) continue; try { const m = JSON.parse(l).message; if (m?.usage) { seen.set(m.id, m.usage); if (m.model?.startsWith("claude-")) ran = m.model; } } catch {} } } catch { return {}; }
   let tokens = 0, cached = 0;
   for (const u of seen.values()) { tokens += (u.input_tokens ?? 0) + (u.cache_creation_input_tokens ?? 0) + (u.output_tokens ?? 0); cached += u.cache_read_input_tokens ?? 0; }
-  return seen.size ? { tokens, cached } : {};
+  return seen.size ? { tokens, cached, ...(ran ? { ran } : {}) } : {}; // `ran`: the exact model, where the choice may only say "opus"
 }
 
 const name = e.tool_name ?? "";

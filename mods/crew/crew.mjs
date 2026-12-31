@@ -5,7 +5,7 @@
 //   agents: job {goal, terminal} · plan {tasks} · task {id, ...} · step {id, kind, text} then step {id, out, ok}
 //           ask {from, text, options?} · reply {from, text} · lead {...} · report {result, ...}
 import fs from "fs"; import os from "os"; import path from "path"; import { execFileSync } from "child_process"; import { pathToFileURL } from "url";
-import { langOf, mask, stepLine, parse, prune, current, taskOf } from "./model.js";
+import { claudeModels, langOf, mask, stepLine, parse, prune, current, taskOf } from "./model.js";
 
 export const dir = () => path.join(process.env.HERDR_APP_HOME ?? path.join(os.homedir(), ".config/herdr-app"), "data", "crew");
 const fail = (m) => { throw new Error(m); };
@@ -118,6 +118,17 @@ export const commands = {
   start(space, { goal, folder, roles, atOnce }) {
     commands.job(space, { goal, folder, roles, atOnce });
     fs.writeFileSync(path.join(dir(), `${space}.goal`), String(goal), { mode: 0o600 });
+  },
+  // The models each agent on this computer offers, as {agent: [{id, name, now?}]}. Only names leave these files.
+  // shortcut: both lists are the agents' own caches, not a documented interface; without them the panel still takes a typed name.
+  models() {
+    const json = (...p) => { try { return JSON.parse(fs.readFileSync(path.join(...p), "utf8")); } catch { return null; } };
+    const home = json(dir(), "demo.json")?.home ?? os.homedir(), set = json(home, ".claude/settings.json")?.env ?? {};
+    const pinned = Object.fromEntries(["fable", "opus", "sonnet", "haiku"].map((f) => [f, set[`ANTHROPIC_DEFAULT_${f.toUpperCase()}_MODEL`]]).filter(([, v]) => v));
+    console.log(JSON.stringify({
+      claude: claudeModels(Object.keys(json(home, ".claude.json")?.additionalModelCostsCache ?? {}), pinned),
+      codex: (json(home, ".codex/models_cache.json")?.models ?? []).filter((x) => x.visibility === "list").map((x) => ({ id: x.slug, name: x.display_name ?? x.slug })),
+    }));
   },
   waits(space, { who, pid }) { update(space, (_s, j) => { if (j) { (j.waits ??= {})[who] = pid; if (!pid) delete j.waits[who]; } }); },
   // What the person wrote to an agent that is waiting, once.

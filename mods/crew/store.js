@@ -50,7 +50,9 @@ export function openLead(cx, space, job, focus) {
   if (focus) setShared("crew.focus", { space, ...focus, n: Date.now() });
 }
 export const peek = (terminal) => run("terminal.peek", { terminal });
-export const openRoles = () => openOverlay({ mod: "crew", kind: "dialog", width: 620, height: 470 });
+export const openRoles = () => openOverlay({ mod: "crew", kind: "dialog", width: 680, height: 520 });
+// The models each installed agent offers, read from its own files.
+export const loadModels = async () => { try { return JSON.parse((await exec("sh", [...NODE, CLI(), "models"])).stdout); } catch { return {}; } };
 
 // Opened from the Finder, Herdr may not see a Node.js that only the interactive shell knows (nvm): then ask that shell for its PATH.
 const NODE = ["-c", `command -v node >/dev/null || PATH="$PATH:$("\${SHELL:-/bin/sh}" -lic 'printf "\\n%s" "$PATH"' 2>/dev/null </dev/null | tail -1)"; exec node "$@"`, "node"];

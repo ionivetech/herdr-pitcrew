@@ -10,6 +10,16 @@ export const DEFAULT_ROLES = {
   lead: { agent: "claude", model: "opus" }, scout: { agent: "claude", model: "haiku" },
   worker: { agent: "claude", model: "sonnet" }, reviewer: { agent: "claude", model: "opus" },
 };
+// "claude-opus-5-6" reads as "Opus 5.6". A name it does not know stays as it is.
+const FAMILIES = ["fable", "opus", "sonnet", "haiku"];
+const version = (id) => { const x = /claude-(fable|opus|sonnet|haiku)-(\d+)(?:-(\d{1,2}))?(?!\d)/.exec(id ?? ""); return x && { family: x[1], n: +x[2] * 100 + +(x[3] ?? 0), name: `${cap(x[1])} ${x[2]}${x[3] ? `.${x[3]}` : ""}` }; };
+export const modelName = (id) => version(id)?.name ?? (FAMILIES.includes(id) ? cap(id) : id ?? "");
+// Claude Code's choices: each family's newest (the alias, and what it means today), then every exact version.
+// `pinned`: the versions the person's own settings give an alias.
+export function claudeModels(ids, pinned = {}) {
+  const all = ids.map((id) => ({ id, ...version(id) })).filter((x) => x.name).sort((a, b) => FAMILIES.indexOf(a.family) - FAMILIES.indexOf(b.family) || b.n - a.n);
+  return [...FAMILIES.map((f) => ({ id: f, name: `Newest ${cap(f)}`, now: modelName(pinned[f] ?? all.find((x) => x.family === f)?.id) })), ...all.map(({ id, name }) => ({ id, name }))];
+}
 export const AT_ONCE = 3, MOST = 8; // agents running at the same time in one job
 export const KEEP_JOBS = 20, KEEP_MS = 14 * 86400e3;
 

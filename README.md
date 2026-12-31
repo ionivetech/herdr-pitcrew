@@ -81,7 +81,7 @@ Keys below are the macOS ones. On Windows and Linux, see [Shortcuts](#shortcuts)
 - **You see everything:** every task has its own page with the brief, the result, its files (read from git) and each step.
 - **Part of the rest:** a task's changes open in Git's diff and review, Commit… fills the commit box of the right repo, and what is left can go to Notes.
 - **Real sessions:** each job gets a new Claude Code session for its lead and one for each task. Your own settings, hooks and permission mode stay in force. Resume opens them again, for as long as Claude Code keeps its transcripts (30 days by default).
-- **Agents and models:** a model for lead, scout, worker and reviewer, and how many agents run at once (3 by default, up to 8). Two workers never change the same repo at the same time. `git commit` and `git push` from a crew agent are refused: you do that from the Git panel.
+- **Agents and models:** pick a model for lead, scout, worker and reviewer from the ones your Claude Code knows: always the newest of a family, or one exact version. A finished task shows the version that ran. Up to 3 tasks run at the same time; set it from 1 to 8. Two workers never change the same repo at the same time. `git commit` and `git push` from a crew agent are refused: you do that from the Git panel.
 - **Long prompts:** many lines, files, and pasted or dropped images.
 
 **When it pays off.** Every session first reads your own setup (instructions, skills, tools), and a job has at least two sessions. For a small change, one normal session is cheaper. Crew is for jobs with several parts or several repos. Savings have not been measured yet.

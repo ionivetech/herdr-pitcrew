@@ -3,7 +3,7 @@
 import { div, image } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { run, settings, shared, spaces, theme, window } from "herdr";
-import { KINDS, ROLE_INFO, activity, age, changes, clock, counts, firstLine, leadQuestions, nowTasks, openQuestions, planWaits, plural, short, stepLine, taskOf, repos, taskState, toAccept, tokens } from "./model.js";
+import { KINDS, ROLE_INFO, activity, age, changes, clock, counts, firstLine, leadQuestions, modelName, nowTasks, openQuestions, planWaits, plural, short, stepLine, taskOf, repos, taskState, toAccept, tokens } from "./model.js";
 import { icon } from "./resolve.js";
 import { Composer } from "./compose.js";
 import { addNote, draftCommit, endReview, openDiff, openReview, reviewedRoots } from "./sidekick.js";
@@ -92,7 +92,7 @@ export class Board {
       .child(v_flex().gap(12).children(next.map((x) => h_flex().gap(10).items_start().child(div().w(14).flex_none().text_size(12.5).line_height("18px").text_color(t.dim).child(x.id.slice(1)))
         .child(v_flex().flex_1().min_w(0).gap(3).child(div().whitespace_normal().text_size(13).line_height("18px").font_medium().text_color(t.foreground).child(x.title))
           .when(Boolean(x.brief), (el) => el.child(div().id(`brief-${x.id}`).whitespace_normal().text_size(12.5).line_height("18px").text_color(t.muted).when(x.brief.length > 220, (y) => y.cursor_pointer().tooltip("Show all or less").on_click((_e, cx) => { const k = `brief-${x.id}`; this.open.has(k) ? this.open.delete(k) : this.open.add(k); cx.notify(); })).child(this.open.has(`brief-${x.id}`) ? x.brief : clip(x.brief, 220))))
-          .child(h_flex().flex_wrap().gap(5).child(chip(t, ROLE_INFO[x.role].name, x.role)).child(chip(t, x.model)).child(chip(t, x.repo)).when(Boolean(x.after?.length), (el) => el.child(chip(t, `after ${x.after.map((id) => id.slice(1)).join(", ")}`))))))))
+          .child(h_flex().flex_wrap().gap(5).child(chip(t, ROLE_INFO[x.role].name, x.role)).child(chip(t, modelName(x.ran ?? x.model))).child(chip(t, x.repo)).when(Boolean(x.after?.length), (el) => el.child(chip(t, `after ${x.after.map((id) => id.slice(1)).join(", ")}`))))))))
       .when(Boolean(job.later?.length), (el) => el.child(this.later(t, job)))
       .child(h_flex().flex_wrap().gap(7).child(button(t, "approve", "Approve and start", (cx) => cx.spawn(async (cx) => { await this.store.act(cx, "approve", "approve", this.space); }), { kind: "primary", busy: this.store.busy.has("approve") }))
         .when(Boolean(job.later?.length), (el) => el.child(button(t, "approve-all", "Approve all rounds", (cx) => cx.spawn(async (cx) => { await this.store.act(cx, "approve", "approve", this.space, { all: true }); }), { tip: "Later rounds start without asking. You can take this back" })))
@@ -188,7 +188,7 @@ export class Board {
     return v_flex().gap(16)
       .child(v_flex().gap(10)
         .child(h_flex().gap(9).items_start().child(div().pt(3).child(glyph(t, st, 15))).child(div().flex_1().min_w(0).whitespace_normal().text_size(14.5).line_height("20px").font_semibold().text_color(t.foreground).child(x.title)))
-        .child(h_flex().flex_wrap().gap(5).child(chip(t, LABEL[st])).child(chip(t, ROLE_INFO[x.role].name, x.role)).child(chip(t, x.model)).child(chip(t, x.repo)).when(Boolean(x.branch), (e) => e.child(chip(t, x.branch))).when(Boolean(x.started), (e) => e.child(chip(t, age((x.ended ?? Date.now()) - x.started)))).when(Boolean(x.tokens), (e) => e.child(chip(t, `${short(x.tokens)} tokens`))))
+        .child(h_flex().flex_wrap().gap(5).child(chip(t, LABEL[st])).child(chip(t, ROLE_INFO[x.role].name, x.role)).child(chip(t, modelName(x.ran ?? x.model))).child(chip(t, x.repo)).when(Boolean(x.branch), (e) => e.child(chip(t, x.branch))).when(Boolean(x.started), (e) => e.child(chip(t, age((x.ended ?? Date.now()) - x.started)))).when(Boolean(x.tokens), (e) => e.child(chip(t, `${short(x.tokens)} tokens`))))
         .child(h_flex().flex_wrap().gap(6)
           .when(st === "done" && x.role === "worker", (e) => e.child(button(t, "accept", x.accepted ? "Accepted" : "Accept", (cx) => cx.spawn(async (cx) => { const on = !x.accepted; await this.accept(cx, job, [x.id], on); if (on && nextUp) this.show(cx, nextUp.id); }), { kind: x.accepted ? "soft" : "primary", icon: "check", busy: this.store.busy.has("accept"), tip: x.accepted ? "Click to undo" : nextUp ? "Then opens the next one" : undefined })))
           .when(Boolean(x.terminal), (e) => e.child(button(t, "ask-fix", st === "done" ? "Ask for a fix" : "Message", (cx) => this.write(cx), { icon: "reply", tip: "Goes to the lead, which passes it on" })).child(liveStatus(x.terminal) || !x.session ? button(t, "term", "Terminal", () => peek(x.terminal), { kind: "ghost", icon: "terminal" }) : button(t, "resume", "Resume session", () => resume(spaces().find((y) => y.id === space), x.id, clip(x.title, 24)), { kind: "ghost", icon: "terminal", tip: "Opens its Claude session again, with everything it knew" })))))

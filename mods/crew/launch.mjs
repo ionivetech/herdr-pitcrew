@@ -62,7 +62,7 @@ if (kind !== "old") {
 }
 const first = prompt();
 if (first) args.push("--", first);
-try { const home = JSON.parse(fs.readFileSync(path.join(dir(), "demo.json"), "utf8")).home; if (home) env.HOME = home; } catch {} // a sandbox Herdr borrows the sign-in of the real home
+try { const home = JSON.parse(fs.readFileSync(path.join(dir(), "demo.json"), "utf8")).home; if (home) { env.HOME = home; for (const k in env) if (k.startsWith("XDG_")) delete env[k]; } } catch {} // a sandbox Herdr borrows the sign-in of the real home; with its own XDG folders, Claude would install itself there and move the real `claude` link
 process.on("SIGINT", () => {}); // Ctrl+C belongs to Claude
 const r = spawnSync("claude", args, { stdio: "inherit", env });
 if (r.error) { console.error(r.error.code === "ENOENT" ? "Claude Code was not found. Install it, or choose another agent in Agents and models." : String(r.error)); if (!lead) set({ status: "failed", summary: { result: "Claude Code could not start." } }); process.exit(1); }
