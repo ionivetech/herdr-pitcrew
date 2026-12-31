@@ -119,9 +119,10 @@ export class Side {
         .child(avatar(s.name, spaceFill(s.id, i, shared("space.colors")), 28))
         .child(v_flex().flex_1().min_w(0).gap(1).child(h_flex().gap(6).items_center().child(div().flex_1().min_w(0).truncate().text_size(13.5).line_height("18px").font_semibold().text_color(t.foreground).child(s.name))
             .when(git?.changed > 0, (el) => el.child(fact(`changed-${s.id}`, `±${git.changed}`, `${plural(git.changed, "changed file")} in ${base(root)}`))).when(git?.ahead > 0, (el) => el.child(fact(`ahead-${s.id}`, `↑${git.ahead}`, `${plural(git.ahead, "commit")} to push`)))
-            .when(!s.active && i < 9, (el) => el.child(div().id(`n-${s.id}`).flex_none().text_size(11).line_height("17px").text_color(t.dim).tooltip(`Press ⌘${i + 1} to go there`).child(`⌘${i + 1}`))))
+            .when(i < 9, (el) => el.child(div().id(`n-${s.id}`).flex_none().text_size(11).line_height("17px").text_color(t.dim).tooltip(`Press ⌘${i + 1} to go there`).child(`⌘${i + 1}`))))
           .when(Boolean(where) && where !== s.name, (el) => el.child(h_flex().gap(5).items_center().when(Boolean(git), (x) => x.child(ico("branch", 11).text_color(t.dim))).child(div().flex_1().min_w(0).truncate().text_size(11.5).line_height("16px").text_color(t.dim).child(where))))))
-      .when(under.length > 0, (el) => el.child(v_flex().pl(s.active ? 0 : 6).pb(2).gap(1).children(under)));
+      // one indent, active or not: nothing shifts when you switch
+      .when(under.length > 0, (el) => el.child(v_flex().pl(10).pb(2).gap(1).children(under)));
   }
 
   rail(t, all, list, known) {
