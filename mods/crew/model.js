@@ -68,6 +68,8 @@ export function needs(states) {
 export const KINDS = { read: { verb: "Read", now: "Reading", icon: "file" }, search: { verb: "Searched", now: "Searching", icon: "scout" }, edit: { verb: "Edited", now: "Editing", icon: "pencil" }, run: { verb: "Ran", now: "Running", icon: "terminal" }, note: { verb: "", icon: "bulb" }, };
 // `busy`: the step a worker is on right now ("Editing a.ts"), else one it finished ("Edited a.ts").
 export const stepLine = (s, busy) => { const k = KINDS[s?.kind] ?? KINDS.note; return !s ? "" : s.cmd ? s.text : `${(busy && k.now) || k.verb} ${s.kind === "run" ? command(s.text) : plain(s.text)}`.trim(); };
+// A step that takes long says so: a stuck command looks like any other otherwise.
+export const lasting = (s, now) => (s && !s.end && s.ok == null && now - s.at > 120e3 ? ` · for ${age(now - s.at)}` : "");
 // Text for reading, not for copying: no backticks, and a long path by its last two names.
 export const plain = (s) => String(s ?? "").replaceAll("`", "").replace(/(?<![\w:/.])(?:~|\/(?:Users|home|private|tmp|var))(?:\/[^\s"':;,()]+){3,}/g, (p) => p.split("/").slice(-2).join("/"));
 // A result in one line: its first sentence, without a leading confidentiality label (the task's own page keeps that).

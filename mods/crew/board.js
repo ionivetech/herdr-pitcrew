@@ -3,7 +3,7 @@
 import { div, image } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { run, settings, shared, spaces, theme, window } from "herdr";
-import { AT_ONCE, KINDS, ROLE_INFO, activity, age, chapterTitle, chapters, changes, clock, counts, decisions, firstLine, gist, jobName, leadQuestions, modelName, nextName, nowTasks, openQuestions, plain, planWaits, plural, short, stepLine, taskOf, repos, reviewers, roundName, stages, taskState, toAccept, tokens, waitsFor } from "./model.js";
+import { AT_ONCE, KINDS, ROLE_INFO, activity, age, chapterTitle, chapters, changes, clock, counts, decisions, firstLine, gist, jobName, lasting, leadQuestions, modelName, nextName, nowTasks, openQuestions, plain, planWaits, plural, short, stepLine, taskOf, repos, reviewers, roundName, stages, taskState, toAccept, tokens, waitsFor } from "./model.js";
 import { icon } from "./resolve.js";
 import { Composer, bindEnter } from "./compose.js";
 import { addNote, draftCommit, endReview, openDiff, openReview, reviewedRoots } from "./sidekick.js";
@@ -207,7 +207,7 @@ export class Board {
   // One line of the timeline per task: what it is, what it is doing or did. `last` ends the hairline.
   task(t, job, x, last = true) {
     const st = taskState(job, x), prompt = liveStatus(x.terminal) === "blocked" && st !== "blocked", s = x.summary, on = st === "working";
-    const line = prompt ? "Waiting at a prompt in its terminal" : st === "blocked" ? "Waiting for your answer" : on && leadQuestions(job).some((q) => q.from === x.id) ? "Asked the lead" : on ? stepLine(x.steps?.at(-1), true) || "Starting" : s?.findings?.length ? `${plural(s.findings.length, "problem")} found. ${gist(s.result)}` : s ? gist(s.result) : (st === "queued" ? waitsFor(job, x) : LABEL[st]);
+    const line = prompt ? "Waiting at a prompt in its terminal" : st === "blocked" ? "Waiting for your answer" : on && leadQuestions(job).some((q) => q.from === x.id) ? "Asked the lead" : on ? clip(stepLine(x.steps?.at(-1), true), 90) + lasting(x.steps?.at(-1), Date.now()) || "Starting" : s?.findings?.length ? `${plural(s.findings.length, "problem")} found. ${gist(s.result)}` : s ? gist(s.result) : (st === "queued" ? waitsFor(job, x) : LABEL[st]);
     return h_flex().id(`task-${x.id}`).relative().flex_none().px(8).py(9).gap(12).items_start().rounded(10).cursor_pointer().hover((h) => h.bg(t.hover)).on_click((_e, cx) => this.show(cx, x.id))
       .when(!last, (el) => el.child(div().absolute().left(15).top(32).bottom(-9).w(1).bg(t.foreground + "14")))
       .child(div().pt(2).child(glyph(t, prompt ? "blocked" : st, 15)))
@@ -255,9 +255,9 @@ export class Board {
   // One line of history: mark, words, time. The command and its output open with a click; a failure is marked, not spelled out:
   // agents try things, and the result says what counts.
   step(t, key, s) {
-    const k = KINDS[s.kind], bad = s.ok === false || s.kind === "failed", open = this.open.has(key), output = [s.cmd && `$ ${s.cmd}`, s.out].filter(Boolean).join("\n"), more = Boolean(output), words = clip(k ? stepLine(s, s.live) : gist(s.text), 400);
+    const k = KINDS[s.kind], bad = s.ok === false || s.kind === "failed", open = this.open.has(key), output = [s.cmd && `$ ${s.cmd}`, s.out].filter(Boolean).join("\n"), more = Boolean(output), words = clip(k ? stepLine(s, s.live) : gist(s.text), s.live ? 90 : 400) + (s.live ? lasting(s, Date.now()) : "");
     const icon = bad ? "x" : s.live ? "spinner" : k?.icon ?? { plan: "lead", yes: "check", done: "check" }[s.kind] ?? "queued", color = bad ? t.ansi1 : s.live ? t.working : s.kind === "done" || s.kind === "yes" ? t.done : t.dim, mark = ico(icon, 14).text_color(color);
-    return this.row(t, key, s.live ? mark.spin(1100) : mark, words, s.at, { loud: !k || s.live || bad, wrap: !k || open || Boolean(s.cmd), more: more && bad ? (open ? "down" : "right") : null, onClick: more ? this.flip(key) : null, body: open && more ? v_flex().px(10).py(7).rounded(8).bg(t.foreground + "0a").font_family(settings().font_family).text_size(11.5).line_height("16px").text_color(bad ? t.foreground : t.muted).children(output.split("\n").map((l) => div().whitespace_normal().child(l || " "))) : null });
+    return this.row(t, key, s.live ? mark.spin(1100) : mark, words, s.at, { loud: !k || s.live || bad, wrap: !k || open || s.live || Boolean(s.cmd), more: more && bad ? (open ? "down" : "right") : null, onClick: more ? this.flip(key) : null, body: open && more ? v_flex().px(10).py(7).rounded(8).bg(t.foreground + "0a").font_family(settings().font_family).text_size(11.5).line_height("16px").text_color(bad ? t.foreground : t.muted).children(output.split("\n").map((l) => div().whitespace_normal().child(l || " "))) : null });
   }
   row(t, key, mark, words, at, { loud, wrap, onClick, body, more } = {}) {
     return h_flex().id(`step-${key}`).flex_none().gap(11).py(5).px(7).items_start().rounded(8).when(Boolean(onClick), (el) => el.cursor_pointer().hover((h) => h.bg(t.hover)).on_click((_e, cx) => onClick(cx)))
