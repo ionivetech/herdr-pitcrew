@@ -8,7 +8,7 @@ import { icon } from "./resolve.js";
 import { Composer, bindEnter } from "./compose.js";
 import { addNote, draftCommit, endReview, openDiff, openReview, reviewedRoots } from "./sidekick.js";
 import { Store, liveStatus, openRoles, peek, resume, startLead } from "./store.js";
-import { LABEL, button, card, clip, diffstat, facts, glyph, ico, segments, tone } from "./ui.js";
+import { LABEL, button, card, clip, diffstat, facts, glyph, ico, legible, segments, tone } from "./ui.js";
 
 export class Board {
   constructor(cx) {
@@ -177,14 +177,14 @@ export class Board {
 
   // A question and its answer are one thing. Only one that waits for you is marked.
   exchange(t, job, q) {
-    const mine = q.to !== "lead", own = q.by === "lead" && (q.basis ?? "own") === "own", from = { goal: "from your goal", plan: "from the plan", code: "from the code", own: "its own judgement" }[q.basis] ?? "";
+    const mine = q.to !== "lead", own = q.by === "lead" && q.basis !== "person", from = q.source || ({ goal: "from your goal", plan: "from the plan", code: "from the code", person: "as you decided" }[q.basis] ?? "");
     return this.talked(t, `qa-${q.id}`, [{ who: this.who(job, q.from), note: mine ? "asked you" : "asked the lead", text: q.text }, ...(q.answer ? [{ who: q.by === "lead" ? "Lead" : "You", note: q.by === "lead" ? `answered${from ? `, ${from}` : ""}` : "answered", text: q.answer }] : [{ who: mine ? "You" : "Lead", note: "", text: mine ? "Waiting for your answer" : "Is on it" }])], q.at,
       { hot: mine && !q.answer, foot: own ? h_flex().ml(-11).child(button(t, `change-${q.id}`, "Decide differently", (cx) => { this.show(cx, taskOf(job, q.from) ? q.from : null); this.write(cx); }, { kind: "ghost", tip: "Tell the lead what it should be; it passes that on" })) : null });
   }
   // Settled without you. Usually fine, but you should not have to find out from the code.
   decided(t, job) {
     const list = decisions(job), open = this.open.has("decided");
-    return !list.length ? [] : [this.stop(t, "decided", ico("bulb", 15).text_color(t.dim), `The lead settled ${plural(list.length, "question")} without you`, open ? "Hide" : "Look", this.flip("decided")),
+    return !list.length ? [] : [this.stop(t, "decided", ico("bulb", 15).text_color(t.dim), `The lead answered ${plural(list.length, "question")} without asking you`, open ? "Hide" : "Look", this.flip("decided")),
       ...(open ? list.map((q) => v_flex().id(`dec-${q.id}`).flex_none().ml(27).px(8).py(7).gap(2).rounded(10).cursor_pointer().hover((h) => h.bg(t.hover)).tooltip("Open the task, to read it all or decide differently").on_click((_e, cx) => this.show(cx, q.from))
         .child(div().whitespace_normal().text_size(12.5).line_height("18px").text_color(t.dim).child(clip(q.text, 160))).child(div().whitespace_normal().text_size(12.5).line_height("18px").text_color(t.foreground).child(clip(q.answer, 200)))) : [])];
   }
@@ -339,13 +339,16 @@ export class Board {
 
   // What you last wrote and what became of it, or the lead's newest word to you.
   lastWord(t, job, m) {
-    const you = m.from === "you", to = (m.passed ?? []).map((id) => taskOf(job, id)?.title).filter(Boolean), all = this.open.has("last-word"), said = you ? m.reply : m.text;
-    const fate = !you ? null : m.unread ? "Not read yet: the lead looks when it is done with its current step" : !m.reply ? (Date.now() - m.at < 180000 ? "The lead has it, and decides which tasks it changes" : "The lead has read it, but did not say which tasks it changes") : to.length ? `Passed on to ${to.length === 1 ? `"${clip(to[0], 44)}"` : plural(to.length, "task")}` : "Kept by the lead, no running task changes";
-    return v_flex().id("last-word").px(8).py(6).gap(3).rounded(10).cursor_pointer().hover((h) => h.bg(t.hover)).on_click((_e, cx) => this.flip("last-word")(cx)).text_size(12).line_height("17px")
-      .when(you, (el) => el.child(h_flex().gap(8).items_start().child(div().w(34).flex_none().text_color(t.dim).child("You")).child(div().flex_1().min_w(0).whitespace_normal().text_color(t.muted).child(all ? m.text : clip(m.text.replace(/\s+/g, " "), 90))).child(div().flex_none().text_color(t.dim).child(age(Date.now() - m.at)))))
-      .when(Boolean(said), (el) => el.child(h_flex().gap(8).items_start().child(div().w(34).flex_none().text_color(t.dim).child("Lead")).child(div().flex_1().min_w(0).whitespace_normal().text_color(t.foreground).child(all ? said : clip(said, 160)))))
-      .when(Boolean(fate), (el) => el.child(h_flex().pl(42).gap(6).items_center().text_color(m.reply ? t.ansi2 : t.dim).child(ico(m.reply ? "check" : m.unread ? "queued" : "lead", 12)).child(div().flex_1().min_w(0).truncate().child(fate))))
-      .when(all && to.length > 1, (el) => el.children(to.map((x) => div().pl(60).truncate().text_color(t.dim).child(x))));
+    const you = m.from === "you", to = (m.passed ?? []).map((id) => taskOf(job, id)?.title).filter(Boolean), all = this.open.has("last-word"), said = plain(you ? m.reply : m.text);
+    const late = Date.now() - m.at > 180000, waits = you && !m.reply && !late;
+    const fate = !you ? null : m.unread ? "Not read yet: the lead looks when it is done with its current step" : !m.reply ? (late ? "The lead read it and did not answer here. Its terminal may say more" : "The lead is reading it. Its answer shows up here") : to.length ? `Passed on to ${to.length === 1 ? `"${clip(to[0], 44)}"` : plural(to.length, "task")}` : null;
+    const line = (who, text, at) => v_flex().gap(1).child(h_flex().gap(8).items_center().text_size(12).line_height("17px").child(div().flex_1().font_semibold().text_color(t.foreground).child(who)).when(Boolean(at), (el) => el.child(div().flex_none().text_color(t.dim).child(age(Date.now() - at))))).child(div().whitespace_normal().text_size(13).line_height("19px").text_color(t.foreground).child(text));
+    // Your words and the lead's answer, on one surface: the answer is what you look for here.
+    return v_flex().id("last-word").px(13).py(10).gap(9).rounded(12).bg(t.foreground + "0a").border(1).border_color(t.foreground + "12").cursor_pointer().hover((h) => h.bg(t.hover)).on_click((_e, cx) => this.flip("last-word")(cx))
+      .when(you, (el) => el.child(line("You", all ? m.text : clip(m.text.replace(/\s+/g, " "), said ? 90 : 160), m.at)))
+      .when(Boolean(said), (el) => el.child(line("Lead", all ? said : clip(said, 260), you ? null : m.at)))
+      .when(Boolean(fate), (el) => el.child(h_flex().gap(7).items_start().text_size(12).line_height("17px").text_color(m.reply ? t.ansi2 : t.muted).child(div().pt(2).child(m.reply ? ico("check", 13) : waits ? ico("spinner", 13).spin(1100) : ico("queued", 13))).child(div().flex_1().min_w(0).whitespace_normal().child(fate))))
+      .when(all && to.length > 1, (el) => el.children(to.map((x) => div().pl(20).truncate().text_size(12).text_color(t.dim).child(x))));
   }
 
   earlier(t) {
@@ -371,7 +374,7 @@ export class Board {
   }
 
   render() {
-    const t = theme(), job = this.job;
+    const t = legible(theme()), job = this.job;
     const root = v_flex().id("crew-board").size_full().min_h(0).bg(t.background);
     if (!job || this.fresh) return root.child(this.begin(t, job));
     const x = taskOf(job, this.view), past = this.earlier(t);

@@ -38,9 +38,11 @@ export const nowTasks = (job) => (job?.tasks ?? []).filter((x) => (x.round ?? 1)
 export const jobName = (job) => job.title ?? plain(firstLine(job.goal));
 export const roundName = (job, n = job.round ?? 1) => job.names?.[n] ?? `Round ${n}`;
 export const nextName = (job) => { const s = /^[^:：–—(]+/.exec(job?.later?.[0] ?? "")?.[0].trim(); return s && s.length <= 24 ? s : "Next round"; };
-// What the lead settled for a worker on its own judgement, this round: the person may see it differently.
-export const decisions = (job) => (job?.questions ?? []).filter((q) => q.by === "lead" && (q.basis ?? "own") === "own" && nowTasks(job).some((x) => x.id === q.from));
+// What the lead answered a worker without asking the person, this round. It needs a source for that, and the person may see it differently.
+export const decisions = (job) => (job?.questions ?? []).filter((q) => q.by === "lead" && q.basis !== "person" && nowTasks(job).some((x) => x.id === q.from));
 export const reviewers = (job, round = job.round ?? 1) => job.tasks.filter((x) => x.role === "reviewer" && (x.round ?? 1) === round);
+// What the person wrote that the lead has read and not answered.
+export const unanswered = (job) => (job?.talk ?? []).filter((m) => m.from === "you" && m.to === "lead" && !m.unread && !m.reply && !m.settled);
 export const planWaits = (job) => job?.plan === "proposed";
 export const taskOf = (job, id) => (job?.tasks ?? []).find((x) => x.id === id) ?? null;
 // A task with an open question needs the person, whatever its worker last reported.

@@ -13,6 +13,8 @@ export function spaceFill(id, index, colors) {
 export const avatar = (name, fill, size = 20) => h_flex().size(size).flex_none().rounded(size * 0.3).bg(fill).items_center().justify_center()
   .text_size(size * 0.55).font_bold().text_color("#ffffff").child([...(name || "?")][0].toUpperCase());
 
+// The crew's text is read, not glanced at: its quiet greys are a step clearer than the theme's own.
+export const legible = (t) => ({ ...t, muted: `${t.foreground}d0`, dim: `${t.foreground}9c` });
 export const tone = (t, status) => ({ working: t.working, blocked: t.blocked, done: t.done, failed: t.ansi1 })[status] ?? t.dim;
 export const glyph = (t, status, size = 14) => {
   const el = ico({ working: "spinner", blocked: "question", done: "check", failed: "x" }[status] ?? "queued", size).text_color(tone(t, status));

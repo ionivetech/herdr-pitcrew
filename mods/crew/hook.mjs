@@ -2,7 +2,7 @@
 // Claude Code calls this on each tool use and at the end of a turn: hook.mjs <space> <who> <crew data folder>, the event as JSON on stdin.
 // It writes the steps you see in Crew. Nothing here reaches the model, except one reminder when a task ends without a result.
 import fs from "fs"; import path from "path";
-import { current, leadQuestions, taskOf } from "./model.js";
+import { current, leadQuestions, taskOf, unanswered } from "./model.js";
 
 const [space, who, data, guard] = process.argv.slice(2);
 process.env.HERDR_APP_HOME = path.resolve(data, "../.."); // a hook does not always get the terminal's own environment
@@ -35,6 +35,8 @@ else if (e.hook_event_name === "Stop") {
   const used = usage(e.transcript_path);
   if (lead) {
     commands.lead(space, used);
+    // With no crew at work, the lead just says its answer: it belongs in the panel, where you asked.
+    if (e.last_assistant_message && unanswered(job).length) commands.tell(space, { reply: e.last_assistant_message });
     if (!e.stop_hook_active && !job.report && (job.tasks.some((x) => x.status === "working") || leadQuestions(job).length)) console.log(JSON.stringify({ decision: "block", reason: 'The crew is still at work: call the crew tool "wait".' }));
   }
   else if (me.status !== "working" || leadQuestions(job).some((q) => q.from === who)) commands.task(space, { id: who, ...used });

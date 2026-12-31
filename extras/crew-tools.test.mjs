@@ -43,7 +43,8 @@ try {
   c.task("s1", { id: "t6", status: "working" }); const member = spawn(process.execPath, [path.join(mods, "tools.mjs"), "s1", "t6"], { env: process.env, stdio: ["pipe", "pipe", "inherit"] }); let got = "";
   member.stdout.on("data", (d) => { got += d; }); member.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "ask", arguments: { question: "Old or new?" } } })}\n`);
   assert.match(await tool("wait", {}), /t6 "look" asks you:\nOld or new\?/); assert.equal(m.openQuestions(job()).length, 0); assert.match(await tool("report", { result: "x" }), /ERR .*still busy/);
-  out = tool("answer", { task: "t6", text: "New", basis: "own" }); while (!/New/.test(got)) await nap(50); member.kill(); c.task("s1", { id: "t6", status: "done", summary: { result: "ok" } }); assert.match(await out, /t6\. look/); assert.equal(job().questions[0].by, "lead"); assert.equal(m.decisions(job()).length, 1, "its own judgement is shown to the person");
+  assert.match(await tool("answer", { task: "t6", text: "x", basis: "own", source: "me" }), /ERR .*"ask" the person/); assert.equal(m.leadQuestions(job()).length, 1, "the lead cannot decide alone");
+  out = tool("answer", { task: "t6", text: "New", basis: "plan", source: "PLAN.md line 3" }); while (!/New/.test(got)) await nap(50); member.kill(); c.task("s1", { id: "t6", status: "done", summary: { result: "ok" } }); assert.match(await out, /t6\. look/); assert.equal(job().questions[0].by, "lead"); assert.equal(m.decisions(job()).length, 1, "what it answered is shown to the person");
   assert.match(await tool("wait", {}), /Nothing new/);
   const asked = job().questions.length;
   out = tool("ask", { question: "Which?", task: "t6" }); while (!job().questions[asked] || !job().waits?.lead) await nap(50); c.answer("s1", { id: job().questions[asked].id, text: "mail a@b.co" }, never);
@@ -61,6 +62,9 @@ try {
   c.plan("s1", { tasks: [{ id: "t8", title: "now", brief: "b", role: "worker" }, { id: "t9", title: "later", brief: "b", role: "worker", after: ["t8"] }], add: true, auto: true }); c.task("s1", { id: "t8", status: "working", terminal: "T8" });
   c.say("s1", { to: "lead", text: "keep it tidy" }, () => {}); const passed = []; c.tell("s1", { reply: "Both get it", tasks: ["t8", "t9"], text: "Keep it tidy" }, (...a) => passed.push(a));
   assert.deepEqual(passed, [["T8", "Keep it tidy"]]); assert.match(m.taskOf(job(), "t9").brief, /^b\n\nAlso, from the person: Keep it tidy$/); assert.deepEqual(job().talk.find((x) => x.text === "keep it tidy").passed, ["t8", "t9"]);
+  c.say("s1", { to: "lead", text: "why so slow?" }, () => {}); assert.match(await tool("wait", {}), /ERR .*why so slow\?.*"tell" first/); c.tell("s1", { reply: "A test hangs" }, never); assert.equal(m.unanswered(job()).length, 0);
+  // The next round closes the sessions of the ones before; a busy one stays, and a closed one cannot be sent back.
+  const shut = []; c.task("s1", { id: "t2", session: "S", terminal: "T2" }); c.task("s1", { id: "t3", session: "S3", terminal: "T3" }); c.close("s1", (t) => shut.push(t), (t) => t === "T3"); assert.ok(shut.includes("T2") && !shut.includes("T3") && !shut.includes("T8")); assert.throws(() => c.fix("s1", { id: "t2", text: "x" }, never), /plan a new task|twice|another worker/); c.close("s1", never, (t) => t === "T3");
   assert.throws(() => c.tell("s1", { reply: "x", tasks: ["t1"], text: "y" }, never), /finished: use "fix"/); assert.throws(() => c.tell("s1", { reply: "x", tasks: ["t8"] }, never), /what to pass on/);
   // The hook: a follow-up reopens a finished task, steps are noted, and a silent end is reminded once.
   const hook = (e) => execFileSync(process.execPath, [path.join(mods, "hook.mjs"), "s1", "t2", path.join(home, "data/crew")], { input: JSON.stringify({ session_id: "S", cwd: A, ...e }), encoding: "utf8" }), t2 = () => job().tasks[1];
@@ -68,6 +72,7 @@ try {
   hook({ hook_event_name: "PreToolUse", tool_name: "Edit", tool_use_id: "u", tool_input: { file_path: path.join(A, "t2") } }); hook({ hook_event_name: "PostToolUse", tool_name: "Edit", tool_use_id: "u", tool_input: { file_path: path.join(A, "t2") } });
   assert.deepEqual(t2().steps.map((s) => [s.kind, s.text, s.end]), [["edit", "t2", true]]);
   hook({ hook_event_name: "UserPromptSubmit", session_id: "other" }); hook({ hook_event_name: "Stop", last_assistant_message: "x" }); assert.equal(t2().status, "done");
+  c.say("s1", { to: "lead", text: "all good?" }, () => {}); execFileSync(process.execPath, [path.join(mods, "hook.mjs"), "s1", "lead", path.join(home, "data/crew")], { input: JSON.stringify({ hook_event_name: "Stop", cwd: A, last_assistant_message: "Yes, all good" }) }); assert.equal(job().talk.findLast((x) => x.from === "you").reply, "Yes, all good", "an answer said in the terminal shows in the panel");
   const guard = (command) => execFileSync(process.execPath, [path.join(mods, "hook.mjs"), "s1", "t2", path.join(home, "data/crew"), "guard"], { input: JSON.stringify({ hook_event_name: "PreToolUse", tool_input: { command } }), encoding: "utf8" });
   for (const x of ["git commit -m x", "cd a && git -C b push", "rtk git -c a=b commit"]) assert.match(guard(x), /"deny"/, x);
   for (const x of ["git log --grep commit", "git stash list", "npm test"]) assert.equal(guard(x), "", x);

@@ -5,7 +5,7 @@
 //   agents: job {goal, terminal} · plan {tasks} · task {id, ...} · step {id, kind, text} then step {id, out, ok}
 //           ask {from, text, options?} · reply {from, text} · lead {...} · report {result, ...}
 import fs from "fs"; import os from "os"; import path from "path"; import { execFileSync } from "child_process"; import { pathToFileURL } from "url";
-import { claudeModels, mask, stepLine, parse, prune, current, taskOf } from "./model.js";
+import { claudeModels, mask, stepLine, parse, prune, current, taskOf, unanswered } from "./model.js";
 
 export const dir = () => path.join(process.env.HERDR_APP_HOME ?? path.join(os.homedir(), ".config/herdr-app"), "data", "crew");
 const fail = (m) => { throw new Error(m); };
@@ -86,13 +86,13 @@ const facts = (x, last = false) => {
 
 export const commands = {
   // The message goes first: a question only counts as answered once its agent has the answer.
-  answer(space, { id, text, by, basis }, deliver = send) {
+  answer(space, { id, text, by, basis, source }, deliver = send) {
     const job = read(space), q = job.questions.find((x) => x.id === id) ?? fail("no such question"), say = line(text, 40000) || fail("empty answer");
     if (q.answer) fail("already answered");
     const at = Date.now(); // before the agent acts on it
     const there = listens(job, q.from);
     if (!there) deliver(taskOf(job, q.from)?.terminal ?? job.lead.terminal, WORDS.answer(line(q.text, 120), say));
-    update(space, (_s, j) => { Object.assign(j.questions.find((x) => x.id === id), { answer: line(mask(say), 4000), answered: at, ...(by ? { by, basis } : {}), ...(there ? { raw: say } : {}) }); });
+    update(space, (_s, j) => { Object.assign(j.questions.find((x) => x.id === id), { answer: line(mask(say), 4000), answered: at, ...(by ? { by, basis, source: line(mask(source), 200) || undefined } : {}), ...(there ? { raw: say } : {}) }); });
   },
   // `about`: the task on screen, so "fix this" means something to the lead.
   say(space, { to, text, about }, deliver = send) {
@@ -110,7 +110,7 @@ export const commands = {
     const there = new Set(to.filter((x) => x.status === "working" && listens(job, x.id)).map((x) => x.id));
     for (const x of to) if (x.status === "working" && !there.has(x.id)) deliver(x.terminal ?? fail(`${x.id} is still starting: try again`), say);
     update(space, (_s, j) => {
-      for (const m of j.talk ?? []) if (m.from === "you" && m.to === "lead" && !m.unread && !m.reply && !m.settled) Object.assign(m, { reply: line(mask(reply), 1000), passed: tasks });
+      for (const m of unanswered(j)) Object.assign(m, { reply: line(mask(reply), 1000), passed: tasks });
       for (const x of to) {
         const y = taskOf(j, x.id);
         if (x.status === "queued") y.brief = `${y.brief ?? ""}\n\nAlso, from the person: ${say}`;
@@ -167,7 +167,7 @@ export const commands = {
   },
   // The answer as you wrote it goes to the agent once; the file keeps a masked copy.
   takeAnswer(space, { id }) { return update(space, (_s, j) => { const q = j?.questions.find((x) => x.id === id), text = q?.raw ?? q?.answer ?? null; if (q) delete q.raw; return text; }); },
-  closeQuestion(space, { id, text }) { update(space, (_s, j) => { const q = j?.questions.find((x) => x.id === id); if (q && !q.answer) Object.assign(q, { answer: line(mask(text), 4000), answered: Date.now() }); for (const m of j?.talk ?? []) if (m.from === "you" && !m.unread && !m.reply) m.settled = true; }); }, // that message was the answer
+  closeQuestion(space, { id, text }) { update(space, (_s, j) => { const q = j?.questions.find((x) => x.id === id); if (q && !q.answer) Object.assign(q, { answer: line(mask(text), 4000), answered: Date.now() }); for (const m of unanswered(j)) m.settled = true; }); }, // that message was the answer
   job(space, { goal, terminal, folder, roles, atOnce }) {
     // Only the newest job keeps its steps and files; older ones keep the goal and the report.
     update(space, (s) => { for (const j of s.jobs) for (const x of j.tasks ?? []) { delete x.steps; delete x.files; } s.jobs.push({ id: `j${Date.now()}`, goal: line(mask(goal), 8000), started: Date.now(), folder, roles, atOnce, lead: { terminal }, plan: null, tasks: [], questions: [] }); });
@@ -175,6 +175,7 @@ export const commands = {
   // `add` keeps the tasks that already started, and replaces the ones still waiting.
   plan(space, { tasks, auto, add, later, name, title }) {
     update(space, (_s, j) => { if (add && need(j).tasks.some((x) => x.status !== "queued" && (x.round ?? 1) === (j.round ?? 1))) j.round = (j.round ?? 1) + 1;
+      for (const m of unanswered(j)) m.settled = true; // the new plan is the answer
       if (title) j.title = line(mask(title), 90); if (name) (j.names ??= {})[j.round ?? 1] = line(mask(name), 60);
       j.later = (later ?? []).slice(0, 40).map((s) => line(mask(s), 160)); need(j).tasks = (add ? j.tasks.filter((x) => x.status !== "queued") : []).concat(tasks.map((x, i) => ({ id: `t${i + 1}`, status: "queued", ...x, round: j.round ?? 1 }))); delete j.report; delete j.ended; j.plan = auto ? "approved" : "proposed"; j.planned = Date.now(); });
   },
@@ -189,6 +190,13 @@ export const commands = {
       Object.assign(x, set, real);
     });
   },
+  // A round is over once the next one starts: its agents' sessions close and free their memory. "Resume session" opens one again.
+  // One that is busy, or that the person opened again, stays.
+  close(space, stop = (t) => execFileSync("hc", ["kill", t], { stdio: "ignore", timeout: 10000 }), busy = (t) => { try { return ["working", "blocked"].includes(JSON.parse(execFileSync("hc", ["get", t, "--json"], { encoding: "utf8", timeout: 10000, stdio: ["ignore", "pipe", "ignore"] })).status?.state); } catch { return true; } }) {
+    const job = read(space), old = job.tasks.filter((x) => (x.round ?? 1) < (job.round ?? 1) && x.ended && x.session && x.terminal && !x.closed && !busy(x.terminal));
+    for (const x of old) try { stop(x.terminal); } catch {}
+    if (old.length) update(space, (_s, j) => { for (const x of old) taskOf(j, x.id).closed = true; });
+  },
   // The lead has read these results.
   told(space, { ids }) { update(space, (_s, j) => { for (const id of ids) { const x = taskOf(need(j), id); if (x) x.told = true; } }); },
   // Back to the same agent, which still knows the task. Twice at most: after that a person should look.
@@ -196,6 +204,7 @@ export const commands = {
     const job = read(space), x = taskOf(job, id) ?? fail("no such task"), say = line(text, 6000) || fail("say what is wrong");
     if (x.status === "working" || x.status === "queued") fail(`${id} is not finished yet`);
     if ((x.fixes ?? 0) >= 2) fail(`${id} was already sent back twice: ask the person how to go on`);
+    if (x.closed) fail(`${id} is from an earlier round and its session is closed: plan a new task instead`);
     const rest = job.tasks.slice(job.tasks.indexOf(x) + 1);
     if (x.role === "worker" && job.tasks.some((y) => y !== x && y.role === "worker" && y.root && y.root === x.root && (y.status === "working" || (rest.includes(y) && y.started)))) fail(`another worker changed ${x.repo} after ${id}: plan a new task instead`);
     deliver(x.terminal ?? fail(`${id} has no terminal: plan a new task instead`), say);

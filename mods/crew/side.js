@@ -4,7 +4,7 @@ import { h_flex, v_flex } from "gpui-base";
 import { agents, exec, focused, home, openOverlay, panes, run, setAgentOrder, setBadge, setShared, shared, spaces, terminals, theme, window } from "herdr";
 import { age, agentState, counts, firstLine, headline, needs, nowTasks, planWaits, openQuestions, plural, repoState, stepLine, taskState } from "./model.js";
 import { Store, openLead, peek } from "./store.js";
-import { TOKENS, avatar, button, clip, glyph, ico, spaceFill, tone } from "./ui.js";
+import { TOKENS, avatar, button, clip, glyph, ico, legible, spaceFill, tone } from "./ui.js";
 
 const SHOWN = 4;
 // Agents put a status mark before their title ("✳ Fix login"); the row has its own.
@@ -128,7 +128,7 @@ export class Side {
 
   render() {
     this.here = focused()?.terminal ?? null;
-    const t = theme(), all = spaces(), { list, known } = this.waiting(all), byId = new Map(all.map((s) => [s.id, s])), shown = list.filter((n) => byId.has(n.space)), done = this.finished(all, known);
+    const t = legible(theme()), all = spaces(), { list, known } = this.waiting(all), byId = new Map(all.map((s) => [s.id, s])), shown = list.filter((n) => byId.has(n.space)), done = this.finished(all, known);
     const badge = shown.length ? String(shown.length) : null;
     if (badge !== this.badge) { this.badge = badge; setBadge(badge); }
     setAgentOrder(agents().map((a) => a.address));
