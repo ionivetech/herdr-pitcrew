@@ -70,15 +70,18 @@ Keys below are the macOS ones. On Windows and Linux, see [Shortcuts](#shortcuts)
 
 ### Crew
 
-**One lead, a crew of workers, one place to answer them.** <kbd>⌘</kbd><kbd>⇧</kbd><kbd>C</kbd> opens the panel. Describe a job and a lead plans it; opening a space never starts one.
+**One lead, a crew of workers, one place to answer them.** <kbd>⌘</kbd><kbd>⇧</kbd><kbd>C</kbd> opens the panel. Describe a job, or name a plan you already have, and talk only to the lead: it plans, hands out the work, judges the results and reports. Opening a space never starts one.
 
-![Crew: what needs you and every space on the left, the lead's terminal, and a worker's question on the right](docs/screenshots/15-crew.png)
+![Crew: what needs you and every space on the left, the lead's terminal, and its question on the right](docs/screenshots/15-crew.png)
 
 - **Sidebar:** what needs you comes first and can be answered in place. Below it, every space with its lead, tasks, progress and changed lines.
-- **You decide:** approve the plan, answer questions, message any agent. Every task has its own page with the brief, the result, its files (read from git) and each step.
+- **Your own plan files:** a Markdown plan with waves, a ticket, a checklist or plain text. The lead follows its order and checks, skips what is marked done, and gives each worker only the lines it needs. It does not write to the plan file.
+- **Rounds:** a long plan runs up to 12 tasks at a time. Approve each round, or all of them; searches that change nothing start at once.
+- **Everything goes through the lead:** workers ask it, not you. It answers from the plan and the code, and brings you only the decisions that are yours. It sends wrong work back to the same worker, twice at most, then asks you.
+- **You see everything:** every task has its own page with the brief, the result, its files (read from git) and each step.
 - **Part of the rest:** a task's changes open in Git's diff and review, Commit… fills the commit box of the right repo, and what is left can go to Notes.
 - **Real sessions:** each job gets a new Claude Code session for its lead and one for each task. Your own settings, hooks and permission mode stay in force. Resume opens them again, for as long as Claude Code keeps its transcripts (30 days by default).
-- **Agents and models:** a model for lead, scout, worker and reviewer, and how many agents run at once (3 by default, up to 8). Two workers never change the same repo at the same time. Agents are told not to commit or push.
+- **Agents and models:** a model for lead, scout, worker and reviewer, and how many agents run at once (3 by default, up to 8). Two workers never change the same repo at the same time. `git commit` and `git push` from a crew agent are refused: you do that from the Git panel.
 - **Long prompts:** many lines, files, and pasted or dropped images.
 
 **When it pays off.** Every session first reads your own setup (instructions, skills, tools), and a job has at least two sessions. For a small change, one normal session is cheaper. Crew is for jobs with several parts or several repos. Savings have not been measured yet.

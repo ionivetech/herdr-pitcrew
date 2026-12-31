@@ -21,14 +21,12 @@ const W = S.words ?? SCENES.en.words;
 if (goal) say(W.look);
 if (taskOf(who === "lead" ? null : job(), who)?.status === "done") { for (const s of me.steps) { say(stepLine(s)); if (s.out) did(s.out.split("\n").at(-1)); } say(me.summary.result); }
 for (const l of me.log ?? []) l.startsWith("- ") ? did(l.slice(2)) : say(l);
-let answered = null;
 status("idle"); prompt();
 
 // A long message arrives as several lines at once: wait for the last one.
 let lines = [], timer;
 readline.createInterface({ input: process.stdin }).on("line", (raw) => { lines.push(raw); clearTimeout(timer); timer = setTimeout(() => { const text = lines.join("\n").replace(/\x1b\[20[01]~/g, "").trim(); lines = []; if (text) heard(text); }, 150); });
 async function heard(text) {
-  if (answered && /^(Answer to|Jawaban untuk) "/.test(text)) return answered(text.split('": ').slice(1).join('": '));
   if (who === "lead" && /^(Plan approved|Rencana disetujui)/.test(text)) { status("working"); say(W.start); commands.lead(space, { now: "Waiting for the workers" }); status("idle"); return prompt(); }
   status("working"); await wait(1200);
   const w = SCENES[langOf(text) ?? (S.words ? scene : "en")].words, reply = who === "lead" ? w.noted : w.got; // in the language of the message
@@ -43,8 +41,8 @@ async function work() {
   let used = 21000;
   for (const s of me.steps) {
     if (s.ask) {
-      commands.ask(space, { from: who, ...s.ask }); say(s.ask.text); status("idle"); prompt();
-      const text = await new Promise((r) => { answered = r; }); answered = null;
+      const id = commands.ask(space, { from: "lead", about: who, ...s.ask }); say(s.ask.text); status("idle"); prompt();
+      let text; while (!(text = job().questions.find((q) => q.id === id)?.answer)) await wait(700);
       status("working"); say(`${W.choice}: ${text}`); continue;
     }
     commands.step(space, { id: who, kind: s.kind, text: s.text }); say(stepLine(s)); await wait(s.ms ?? 4000);
@@ -59,7 +57,7 @@ async function lead() {
   for (;;) {
     await wait(1500); const j = job();
     if (!j || j.report || j.plan !== "approved") continue;
-    const done = j.tasks.filter((x) => x.status === "done").length, now = openQuestions(j).length ? "A worker is waiting for your answer" : done < j.tasks.length ? "Waiting for the workers" : "Reading the summaries";
+    const done = j.tasks.filter((x) => x.status === "done").length, now = openQuestions(j).length ? "Waiting for your answer" : done < j.tasks.length ? "Waiting for the workers" : "Reading the summaries";
     if (j.lead.now !== now) commands.lead(space, { now });
     if (done === j.tasks.length) { status("working"); await wait(4000); commands.report(space, S.report); say(S.report.result); status("done"); prompt(); }
   }

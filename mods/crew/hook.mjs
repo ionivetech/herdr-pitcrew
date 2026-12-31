@@ -2,12 +2,17 @@
 // Claude Code calls this on each tool use and at the end of a turn: hook.mjs <space> <who> <crew data folder>, the event as JSON on stdin.
 // It writes the steps you see in Crew. Nothing here reaches the model, except one reminder when a task ends without a result.
 import fs from "fs"; import path from "path";
-import { current, openQuestions, taskOf } from "./model.js";
+import { current, leadQuestions, taskOf } from "./model.js";
 
-const [space, who, data] = process.argv.slice(2);
+const [space, who, data, guard] = process.argv.slice(2);
 process.env.HERDR_APP_HOME = path.resolve(data, "../.."); // a hook does not always get the terminal's own environment
 const { commands, load } = await import("./crew.mjs");
 const e = JSON.parse(fs.readFileSync(0, "utf8")), i = e.tool_input ?? {}, lead = who === "lead";
+// The person commits and pushes, from the Git panel. Rules in a prompt can be forgotten; this one cannot.
+if (guard) {
+  if (/\bgit\b(\s+-\S+(\s+[^-\s]\S*)?)*\s+(commit|push)\b/.test(i.command ?? "")) console.log(JSON.stringify({ hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: "Crew agents do not commit or push. The person does that after review." } }));
+  process.exit(0);
+}
 const job = current(load(space)), me = lead ? job?.lead : taskOf(job, who);
 if (!me || (me.session && e.session_id && e.session_id !== me.session && e.hook_event_name !== "SessionStart")) process.exit(0); // another session, or a job that is gone
 const rel = (p) => { const r = path.relative(e.cwd ?? "", p ?? ""); return r && !r.startsWith("..") ? r : p ?? ""; };
@@ -28,8 +33,11 @@ if (e.hook_event_name === "SessionStart") { if (e.session_id && e.session_id !==
 else if (e.hook_event_name === "UserPromptSubmit") { if (!lead && me.status === "done") commands.task(space, { id: who, status: "working" }); } // you asked for a fix
 else if (e.hook_event_name === "Stop") {
   const used = usage(e.transcript_path);
-  if (lead) commands.lead(space, used);
-  else if (me.status !== "working" || openQuestions(job).some((q) => q.from === who)) commands.task(space, { id: who, ...used });
+  if (lead) {
+    commands.lead(space, used);
+    if (!e.stop_hook_active && !job.report && (job.tasks.some((x) => x.status === "working") || leadQuestions(job).length)) console.log(JSON.stringify({ decision: "block", reason: 'The crew is still at work: call the crew tool "wait".' }));
+  }
+  else if (me.status !== "working" || leadQuestions(job).some((q) => q.from === who)) commands.task(space, { id: who, ...used });
   else if (!e.stop_hook_active && !me.summary) console.log(JSON.stringify({ decision: "block", reason: 'Call the crew tool "done" with a short result.' }));
   else commands.task(space, { id: who, ...used, status: "done", summary: me.summary ?? { result: String(e.last_assistant_message ?? "Finished without a result.").slice(0, 600) } });
 } else if (name && !name.startsWith("mcp__crew__")) {

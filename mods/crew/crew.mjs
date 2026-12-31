@@ -86,26 +86,29 @@ const facts = (x, last = false) => {
 
 export const commands = {
   // The message goes first: a question only counts as answered once its agent has the answer.
-  answer(space, { id, text }, deliver = send) {
+  answer(space, { id, text, by }, deliver = send) {
     const job = read(space), q = job.questions.find((x) => x.id === id) ?? fail("no such question"), say = line(text, 40000) || fail("empty answer");
     if (q.answer) fail("already answered");
     const at = Date.now(); // before the agent acts on it
     const there = listens(job, q.from);
     if (!there) deliver(taskOf(job, q.from)?.terminal ?? job.lead.terminal, words(job).answer(line(q.text, 120), say));
-    update(space, (_s, j) => { Object.assign(j.questions.find((x) => x.id === id), { answer: line(mask(say), 4000), answered: at, ...(there ? { raw: say } : {}) }); });
+    update(space, (_s, j) => { Object.assign(j.questions.find((x) => x.id === id), { answer: line(mask(say), 4000), answered: at, ...(by ? { by } : {}), ...(there ? { raw: say } : {}) }); });
   },
-  say(space, { to, text }, deliver = send) {
+  // `about`: the task on screen, so "fix this" means something to the lead.
+  say(space, { to, text, about }, deliver = send) {
     const job = read(space), lang = langOf(text ?? ""), at = Date.now();
-    const say = line(text, 40000) || fail("empty message"), there = listens(job, to);
+    const x = taskOf(job, about), say = (x ? `[${x.id} · ${x.title}] ` : "") + (line(text, 40000) || fail("empty message")), there = listens(job, to);
     if (!there) deliver((to === "lead" ? job.lead : taskOf(job, to))?.terminal ?? fail("that agent is not running"), say);
-    update(space, (_s, j) => { talk(j, "you", to, text, at); if (there) j.talk.at(-1).unread = say; if (lang) j.lang = lang; });
+    update(space, (_s, j) => { talk(j, "you", to, text, at); if (x) j.talk.at(-1).about = x.id; if (there) j.talk.at(-1).unread = say; if (lang) j.lang = lang; });
   },
-  approve(space, _a, deliver = send) {
+  // `all`: later rounds start without asking. `ask` below takes that back.
+  approve(space, { all } = {}, deliver = send) {
     const job = read(space);
     if (job.plan !== "proposed") fail("no plan is waiting");
     if (!listens(job, "lead")) deliver(job.lead.terminal, words(job).approve + (job.lead.session ? ' Call the crew tool "wait".' : ""));
-    update(space, (_s, j) => { j.plan = "approved"; j.approved = Date.now(); });
+    update(space, (_s, j) => { j.plan = "approved"; j.approved = Date.now(); if (all) j.auto = true; });
   },
+  auto(space, { on }) { update(space, (_s, j) => { need(j).auto = Boolean(on); }); },
   accept(space, { ids, on }) { update(space, (_s, j) => { for (const id of ids) (taskOf(need(j), id) ?? fail("no such task")).accepted = on ? Date.now() : null; }); },
   files(space, { id }) {
     const x = taskOf(read(space), id) ?? fail("no such task"), now = facts(x);
@@ -130,8 +133,9 @@ export const commands = {
     update(space, (s) => { for (const j of s.jobs) for (const x of j.tasks ?? []) { delete x.steps; delete x.files; } s.jobs.push({ id: `j${Date.now()}`, goal: line(mask(goal), 8000), lang: langOf(goal ?? "") ?? "en", started: Date.now(), folder, roles, atOnce, lead: { terminal }, plan: null, tasks: [], questions: [] }); });
   },
   // `add` keeps the tasks that already started, and replaces the ones still waiting.
-  plan(space, { tasks, auto, add }) {
-    update(space, (_s, j) => { need(j).tasks = (add ? j.tasks.filter((x) => x.status !== "queued") : []).concat(tasks.map((x, i) => ({ id: `t${i + 1}`, status: "queued", ...x }))); delete j.report; delete j.ended; j.plan = auto ? "approved" : "proposed"; j.planned = Date.now(); });
+  plan(space, { tasks, auto, add, later }) {
+    update(space, (_s, j) => { if (add && need(j).tasks.some((x) => x.status !== "queued" && (x.round ?? 1) === (j.round ?? 1))) j.round = (j.round ?? 1) + 1;
+      j.later = (later ?? []).slice(0, 40).map((s) => line(mask(s), 160)); need(j).tasks = (add ? j.tasks.filter((x) => x.status !== "queued") : []).concat(tasks.map((x, i) => ({ id: `t${i + 1}`, status: "queued", ...x, round: j.round ?? 1 }))); delete j.report; delete j.ended; j.plan = auto ? "approved" : "proposed"; j.planned = Date.now(); });
   },
   task(space, { id, ...set }) {
     const old = taskOf(read(space), id) ?? fail("no such task"), folder = set.folder ?? old.folder;
@@ -139,10 +143,22 @@ export const commands = {
     const over = set.status === "done" || set.status === "failed", real = facts({ ...old, ...set, ended: over ? null : set.status ? null : old.ended }, over);
     update(space, (_s, j) => {
       const x = taskOf(need(j), id) ?? fail("no such task"), now = Date.now();
-      if (set.status === "working") { x.started ??= now; delete x.ended; delete x.accepted; }
+      if (set.status === "working") { x.started ??= now; delete x.ended; delete x.accepted; delete x.told; }
       if (set.status === "done" || set.status === "failed") { x.ended = now; delete x.now; }
       Object.assign(x, set, real);
     });
+  },
+  // The lead has read these results.
+  told(space, { ids }) { update(space, (_s, j) => { for (const id of ids) { const x = taskOf(need(j), id); if (x) x.told = true; } }); },
+  // Back to the same agent, which still knows the task. Twice at most: after that a person should look.
+  fix(space, { id, text }, deliver = send) {
+    const job = read(space), x = taskOf(job, id) ?? fail("no such task"), say = line(text, 6000) || fail("say what is wrong");
+    if (x.status === "working" || x.status === "queued") fail(`${id} is not finished yet`);
+    if ((x.fixes ?? 0) >= 2) fail(`${id} was already sent back twice: ask the person how to go on`);
+    const rest = job.tasks.slice(job.tasks.indexOf(x) + 1);
+    if (x.role === "worker" && job.tasks.some((y) => y !== x && y.role === "worker" && y.root && y.root === x.root && (y.status === "working" || (rest.includes(y) && y.started)))) fail(`another worker changed ${x.repo} after ${id}: plan a new task instead`);
+    deliver(x.terminal ?? fail(`${id} has no terminal: plan a new task instead`), say);
+    update(space, (_s, j) => { const y = taskOf(j, id); Object.assign(y, { status: "working", fixes: (y.fixes ?? 0) + 1 }); for (const k of ["summary", "ended", "accepted", "told"]) delete y[k]; delete j.report; delete j.ended; talk(j, "lead", id, text); });
   },
   // `kind` and `text` open a step; `out` and `ok` finish the newest one.
   // Tool calls overlap, so theirs carry a `key`, and `end` once they are over.
@@ -157,8 +173,8 @@ export const commands = {
       if (steps.length > STEPS) x.dropped = (x.dropped ?? 0) + steps.splice(0, steps.length - STEPS).length;
     });
   },
-  ask(space, { from, text, options }) {
-    return update(space, (_s, j) => { const id = `q${Date.now()}${need(j).questions.length}`; j.questions.push({ id, from, text: line(text), options: (options ?? []).slice(0, 4), at: Date.now() }); return id; });
+  ask(space, { from, text, options, to, about }) {
+    return update(space, (_s, j) => { const id = `q${Date.now()}${need(j).questions.length}`; j.questions.push({ id, from, ...(to ? { to } : {}), ...(about ? { about } : {}), text: line(text), options: (options ?? []).slice(0, 4), at: Date.now() }); return id; });
   },
   reply(space, { from, text }) { update(space, (_s, j) => talk(need(j), from, "you", text)); },
   lead(space, { step, ...set }) { update(space, (_s, j) => { Object.assign(need(j).lead, set, step ? { now: line(mask(stepLine(step, true)), 160) } : {}); }); },

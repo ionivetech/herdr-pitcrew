@@ -3,19 +3,23 @@
 // "plan" does the managing without a model: it waits for approval, starts each task when its turn comes, and returns the results.
 import path from "path"; import readline from "readline"; import { execFileSync } from "child_process"; import { fileURLToPath } from "url";
 import { commands, gitLine, load } from "./crew.mjs";
-import { AT_ONCE, MOST, current, planWaits, taskOf } from "./model.js";
+import { AT_ONCE, MOST, current, leadQuestions, planWaits, taskOf } from "./model.js";
 
 const here = path.dirname(fileURLToPath(import.meta.url)), [space, who] = process.argv.slice(2);
 const job = () => current(load(space)) ?? {}, mine = job().id, nap = (ms) => new Promise((r) => setTimeout(r, ms));
 const str = (description) => ({ type: "string", description }), list = (items, description) => ({ type: "array", items, description });
 const obj = (properties, required) => ({ type: "object", properties, required });
-const ASK = { name: "ask", description: "Ask the person one question and wait for the answer. Offer 2 to 4 options when you can.", inputSchema: obj({ question: str("One clear question"), options: list(obj({ label: str("Short answer"), note: str("What it means, in a few words"), suggested: { type: "boolean" } }, ["label"]), "Answers to pick from") }, ["question"]) };
-const RESULT = { result: str("What is true now, in one or two sentences"), tests: str("What was checked, and how it went"), left: str("What still has to happen, if anything") };
+const ID = str("Its id, such as t3");
+const ASK = (description, more) => ({ name: "ask", description: `${description} Offer 2 to 4 options when you can.`, inputSchema: obj({ question: str("One clear question"), ...more, options: list(obj({ label: str("Short answer"), note: str("What it means, in a few words"), suggested: { type: "boolean" } }, ["label"]), "Answers to pick from") }, ["question"]) });
+const RESULT = { result: str("What is true now, in one or two sentences"), tests: str("Which checks really ran, and how they went. Say so if something could not be checked"), left: str("What still has to happen, if anything") };
 const TOOLS = who === "lead" ? [
-  { name: "plan", description: "Show tasks to the person, run them after approval, and return every result. Call it again to add tasks.", inputSchema: obj({ tasks: list(obj({ title: str("What it achieves, under 60 characters"), brief: str("Everything the agent needs to know"), role: { type: "string", enum: ["scout", "worker", "reviewer"] }, folder: str("Absolute path of another repo, if not this one"), after: list({ type: "integer" }, "Numbers of the tasks in this list (from 1) that must finish first") }, ["title", "brief", "role"])) }, ["tasks"]) },
+  { name: "plan", description: "Run one round of tasks: show it to the person, start it after approval, and return the results. Call it again for the next round; it replaces tasks that have not started. A round of only scouts starts at once.", inputSchema: obj({ tasks: list(obj({ title: str("What it achieves, under 60 characters"), brief: str("Everything the agent needs to know"), role: { type: "string", enum: ["scout", "worker", "reviewer"] }, folder: str("Absolute path of another repo, if not this one"), after: list({ type: "integer" }, "Numbers of the tasks in this list (from 1) that must finish first") }, ["title", "brief", "role"])), later: list({ type: "string" }, "What comes after this round, one short line each, so the person sees the whole way") }, ["tasks"]) },
   { name: "wait", description: "Go on waiting for the plan, after you were interrupted or the person wrote something.", inputSchema: obj({}) },
-  ASK, { name: "report", description: "Finish the job with a report for the person.", inputSchema: obj({ ...RESULT, commit: str("A commit message for the change, one line") }, ["result"]) },
-] : [ASK, { name: "done", description: "Finish this task with a short result.", inputSchema: obj({ ...RESULT, why: str("The reason behind the main choice") }, ["result"]) }];
+  ASK("Ask the person, and wait for the answer.", { task: str("Id of the task it is about, if any") }),
+  { name: "answer", description: "Answer a worker that asked you something, then go on waiting.", inputSchema: obj({ task: ID, text: str("The answer") }, ["task", "text"]) },
+  { name: "fix", description: "Send a finished task back to the same agent, which still knows it, and wait for the new result. Twice at most per task.", inputSchema: obj({ task: ID, text: str("What is wrong, and how to tell that it is right") }, ["task", "text"]) },
+  { name: "report", description: "Finish the job with a report for the person.", inputSchema: obj({ ...RESULT, commit: str("A commit message for the change, one line") }, ["result"]) },
+] : [ASK("Ask the lead, and wait for the answer.", {}), { name: "done", description: "Finish this task with a short result.", inputSchema: obj({ ...RESULT, why: str("The reason behind the main choice") }, taskOf(job(), who)?.role === "worker" ? ["result", "tests"] : ["result"]) }];
 
 // Waits until `ready(job)` gives something. What the person writes meanwhile comes first: it may change the course.
 async function until(ready, signal, every = 700) {
@@ -56,18 +60,25 @@ function turn(j) {
     start(x); free--; busy.push(x);
   }
   if (busy.length) return null;
-  return j.tasks.map((x, i) => `${i + 1}. ${x.title} [${x.status === "queued" ? "not started: a task before it failed" : x.status}]${x.summary ? `\n   ${["result", "why", "tests", "left"].filter((k) => x.summary[k]).map((k) => `${k}: ${x.summary[k]}`).join("\n   ")}` : ""}${x.files?.length ? `\n   files: ${x.files.map((f) => `${f.path} +${f.add} -${f.del}`).join(", ")}` : ""}`).join("\n");
+  const news = j.tasks.filter((x) => !x.told); // only what the lead has not read: a long job stays cheap
+  commands.told(space, { ids: news.filter((x) => x.ended).map((x) => x.id) });
+  if (!news.length) return "Nothing new: every task is finished, and you have read the results.";
+  return news.map((x) => `${x.id}. ${x.title} [${x.status === "queued" ? "not started: a task before it failed" : x.status}]${x.summary ? `\n   ${["result", "why", "tests", "left"].filter((k) => x.summary[k]).map((k) => `${k}: ${x.summary[k]}`).join("\n   ")}` : ""}${x.files?.length ? `\n   files in ${x.repo}: ${x.files.slice(0, 20).map((f) => `${f.path} +${f.add} -${f.del}`).join(", ")}${x.files.length > 20 ? ` and ${x.files.length - 20} more` : ""}` : ""}`).join("\n");
 }
 const said = (word) => `The person wrote:\n${word}\n\n`;
 async function crew(signal) {
   commands.lead(space, { now: planWaits(job()) ? "Waiting for your approval" : "Waiting for the workers" });
-  const { word, out } = await until(async (j) => { if (!planWaits(j) && j.lead.now !== "Waiting for the workers") commands.lead(space, { now: "Waiting for the workers" }); return turn(j); }, signal, 1000);
+  const { word, out } = await until(async (j) => { const q = leadQuestions(j)[0]; if (q) return { q }; if (!planWaits(j) && j.lead.now !== "Waiting for the workers") commands.lead(space, { now: "Waiting for the workers" }); return turn(j); }, signal, 1000);
   if (word) return said(word) + (planWaits(job()) ? 'The plan is not approved yet. If it should change, call "plan" with the new list; it replaces the tasks that have not started. If not, call "wait".' : 'The crew is still at work. Act on this if needed, then call "wait".');
+  if (out.q) {
+    commands.lead(space, { now: "Answering a worker" });
+    return `${out.q.from} "${taskOf(job(), out.q.from)?.title}" asks you:\n${out.q.text}${out.q.options.length ? `\nOptions: ${out.q.options.map((o) => `${o.label}${o.note ? ` (${o.note})` : ""}`).join("; ")}` : ""}\n\nAnswer it with "answer" from the goal, the plan or the code. If the decision is the person's, "ask" them first.`;
+  }
   commands.lead(space, { now: "Reading the results" });
-  return `${out}\n\nCheck these against the goal, then call "report", or "plan" for what is missing.`;
+  return `${out}\n\nCheck these against the goal. Then "fix" what is wrong, "plan" the next round, or "report".`;
 }
 const call = {
-  async plan({ tasks }, signal) {
+  async plan({ tasks, later }, signal) {
     if (!Array.isArray(tasks) || !tasks.length || tasks.length > 12) throw new Error("give 1 to 12 tasks");
     const j = job(), kept = j.tasks.filter((x) => x.status !== "queued"), first = kept.reduce((n, x) => Math.max(n, +x.id.slice(1)), 0), id = (n) => `t${first + n}`;
     const next = tasks.map((x, i) => {
@@ -76,18 +87,28 @@ const call = {
       if (!gitLine(folder, "--show-toplevel") && x.role === "worker") throw new Error(`${folder} is not a git repo, so its changes could not be reviewed`);
       return { id: id(i + 1), title: String(x.title).slice(0, 120), brief: String(x.brief).slice(0, 6000), role: x.role, model: j.roles?.[x.role]?.model, folder, repo: path.basename(gitLine(folder, "--show-toplevel") ?? folder), after: after.map(id) };
     });
-    commands.plan(space, { tasks: next, add: true });
+    commands.plan(space, { tasks: next, later, add: true, auto: j.auto || next.every((x) => x.role === "scout") });
     return crew(signal);
   },
   wait: (_a, signal) => crew(signal),
-  async ask({ question, options }, signal) {
-    const id = commands.ask(space, { from: who, text: question, options: (options ?? []).map((o) => ({ label: o.label, note: o.note, pick: o.suggested })) });
+  async answer({ task, text }, signal) {
+    const q = leadQuestions(job()).find((x) => x.from === task);
+    if (!q) throw new Error(`${task} has no open question`);
+    commands.answer(space, { id: q.id, text, by: "lead" });
+    return crew(signal);
+  },
+  async fix({ task, text }, signal) { commands.fix(space, { id: task, text }); return crew(signal); },
+  async ask({ question, options, task }, signal) {
+    const id = commands.ask(space, { from: who, ...(who === "lead" ? { about: taskOf(job(), task)?.id } : { to: "lead" }), text: question, options: (options ?? []).map((o) => ({ label: o.label, note: o.note, pick: o.suggested })) });
     if (who === "lead") commands.lead(space, { now: "Waiting for your answer" });
     const { word, out } = await until((j) => j.questions.find((q) => q.id === id)?.answer && commands.takeAnswer(space, { id }), signal);
     if (word) commands.closeQuestion(space, { id, text: word });
     return word ?? out;
   },
-  async report(a) { commands.report(space, a); return "The person has the report. Stop here."; },
+  async report(a) {
+    if (job().tasks.some((x) => x.status === "working") || leadQuestions(job()).length) throw new Error('workers are still busy: call "wait"');
+    commands.report(space, a); return "The person has the report. Stop here.";
+  },
   async done(a) { commands.task(space, { id: who, status: "done", summary: a }); return "Recorded. Stop here."; },
 };
 

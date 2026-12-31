@@ -2,7 +2,7 @@
 import { div, image, svg } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { agents, openOverlay, run, setAgentOrder, setBadge, setShared, shared, spaces, theme } from "herdr";
-import { ROLE_INFO, age, changes, counts, firstLine, headline, needs, planWaits, openQuestions, stepLine, taskState } from "./model.js";
+import { ROLE_INFO, age, changes, counts, firstLine, headline, needs, nowTasks, planWaits, openQuestions, stepLine, taskState } from "./model.js";
 import { Store, openLead, peek } from "./store.js";
 import { TOKENS, avatar, button, card, clip, diffstat, glyph, ico, segments, spaceFill, tone } from "./ui.js";
 
@@ -66,7 +66,7 @@ export class Side {
 
   space(t, s, i, known) {
     const job = this.store.job(s.id), c = counts(job), fill = spaceFill(s.id, i, shared("space.colors")), now = Date.now(), d = changes(job);
-    const others = this.others(t, s, known), states = (job?.tasks ?? []).map((x) => taskState(job, x)), line = headline(job);
+    const others = this.others(t, s, known), states = nowTasks(job).map((x) => taskState(job, x)), line = headline(job);
     const waiting = c.blocked || job?.plan === "proposed", ready = Boolean(job?.report);
     const menu = () => openOverlay({ mod: "sheet-side", kind: "popup", width: 220, height: 260, props: { menu: "space", space: s.id } });
     const select = (_e, cx) => (s.active ? openLead(cx, s.id, job) : run("space.select", { id: s.id }));
@@ -87,7 +87,7 @@ export class Side {
           .child(h_flex().id(`lead-${s.id}`).h(28).px(8).gap(9).items_center().rounded(7).hover((x) => x.bg(t.hover)).on_click((_e, cx) => { cx.stop_propagation(); openLead(cx, s.id, job); })
             .child(ico("lead", 13).text_color(t.accent)).child(div().flex_none().text_size(12.5).font_medium().text_color(t.foreground).child("Lead"))
             .child(div().flex_1().min_w(0).truncate().text_size(12).text_color(t.dim).child(job.report ? "Finished" : job.plan === "proposed" ? "Waiting for your approval" : job.lead.now ?? "")))
-          .children(job.tasks.map((x) => { const st = taskState(job, x);
+          .children(nowTasks(job).map((x) => { const st = taskState(job, x);
             return this.row(t, `task-${s.id}-${x.id}`, st, x.title, st === "blocked" ? "asks you" : st === "working" ? age(now - x.started) : ROLE_INFO[x.role].name, (cx) => openLead(cx, s.id, job, { task: x.id }), st === "queued" ? null : x.terminal, st === "working" ? stepLine(x.steps?.at(-1), true) : null); }))))
       .when(s.active && others.length > 0, (el) => el.child(v_flex().mx(-5).gap(1).children(others)));
   }

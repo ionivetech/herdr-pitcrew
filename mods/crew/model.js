@@ -19,11 +19,15 @@ export function parse(text) {
 export const current = (s) => s?.jobs?.[s.jobs.length - 1] ?? null;
 // The newest job always stays; older ones go after 20 jobs or 14 days.
 export const prune = (jobs, now) => jobs.slice(-KEEP_JOBS).filter((j, i, a) => i === a.length - 1 || now - (j.ended ?? j.started) < KEEP_MS);
-export const openQuestions = (job) => (job?.questions ?? []).filter((q) => !q.answer);
+// A worker's question goes to the lead, which answers it or asks the person itself.
+export const openQuestions = (job) => (job?.questions ?? []).filter((q) => !q.answer && q.to !== "lead");
+export const leadQuestions = (job) => (job?.questions ?? []).filter((q) => !q.answer && q.to === "lead");
+// A long plan runs in rounds. What matters now: this round, and anything older that is not over.
+export const nowTasks = (job) => (job?.tasks ?? []).filter((x) => (x.round ?? 1) === (job.round ?? 1) || !x.ended);
 export const planWaits = (job) => job?.plan === "proposed";
 export const taskOf = (job, id) => (job?.tasks ?? []).find((x) => x.id === id) ?? null;
 // A task with an open question needs the person, whatever its worker last reported.
-export const taskState = (job, task) => (openQuestions(job).some((q) => q.from === task.id) ? "blocked" : task.status);
+export const taskState = (job, task) => (openQuestions(job).some((q) => q.from === task.id || q.about === task.id) ? "blocked" : task.status);
 export function counts(job) {
   const c = { total: 0, done: 0, working: 0, blocked: 0, queued: 0, failed: 0 };
   for (const x of job?.tasks ?? []) { c.total++; c[taskState(job, x)]++; }
@@ -60,7 +64,7 @@ export function activity(job) {
     for (const s of x.steps ?? []) out.push({ ...s, who: x.id });
     if (x.ended) out.push({ at: x.ended, who: x.id, kind: x.status === "failed" ? "failed" : "done", text: x.summary?.result ?? cap(x.status) });
   }
-  for (const q of job.questions) { out.push({ at: q.at, who: q.from, kind: "ask", text: q.text }); if (q.answer) out.push({ at: q.answered, who: "you", kind: "say", to: q.from, text: q.answer }); }
+  for (const q of job.questions) { out.push({ at: q.at, who: q.from, kind: "ask", text: q.text }); if (q.answer) out.push({ at: q.answered, who: q.by ?? "you", kind: "say", to: q.from, text: q.answer }); }
   for (const m of job.talk ?? []) out.push({ at: m.at, who: m.from, kind: "say", to: m.to, text: m.text });
   if (job.report) out.push({ at: job.ended, who: "lead", kind: "done", text: job.report.result });
   return out.map((x, i) => [x, i]).sort(([a, i], [b, j]) => b.at - a.at || j - i).map(([x]) => x);
