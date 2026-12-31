@@ -9,28 +9,41 @@ import { button, ico } from "./ui.js";
 export class Roles {
   constructor(cx) {
     this.agents = null; this.lists = {}; this.open = null;
-    this.models = Object.fromEntries(ROLES.map((r) => { const f = InputState.new({ placeholder: "Other model name", value: this.of(r).model }); f.on("change", (_e, cx) => this.set(r, { model: f.value().trim() }, cx)); return [r, f]; }));
+    this.find = InputState.new({ placeholder: "Search models…" });
+    this.find.on("change", (_e, cx) => cx.notify()); this.find.on("submit", (_e, cx) => { const m = this.open && this.found(this.open)[0]; if (m) this.choose(this.open, m.id, cx); });
     if (!checking()) cx.spawn(async (cx) => { this.agents = (await knownAgents().catch(() => [])).filter((a) => a.installed); cx.notify(); this.lists = await loadModels(); cx.notify(); });
   }
   of(r) { return { ...DEFAULT_ROLES[r], ...(shared("crew.roles") ?? {})[r] }; }
   set(r, v, cx) { setShared("crew.roles", { ...(shared("crew.roles") ?? {}), [r]: { ...this.of(r), ...v } }); cx.notify(); }
   // Another agent does not know this one's model names, so it starts at its own default.
-  pick(r, agent, cx) { if (agent === this.of(r).agent) return; const model = agent === DEFAULT_ROLES[r].agent ? DEFAULT_ROLES[r].model : ""; this.models[r].set_value(model); this.set(r, { agent, model }, cx); }
+  pick(r, agent, cx) { if (agent === this.of(r).agent) return; const model = agent === DEFAULT_ROLES[r].agent ? DEFAULT_ROLES[r].model : ""; this.set(r, { agent, model }, cx); }
 
   // What the choice means today: "Newest Opus" alone would not say which one runs.
   label(r) { const { agent, model } = this.of(r), x = this.lists[agent]?.find((m) => m.id === model); return !model ? "Agent's default" : x?.now ? `${x.now} · newest` : x?.name ?? modelName(model); }
+  // The list, narrowed by what is typed. A full model name that is not in it can be used as typed.
+  found(r) {
+    const now = this.of(r), all = this.lists[now.agent] ?? [], q = this.find.value().trim(), hit = (m) => `${m.name} ${m.now ?? ""} ${m.id}`.toLowerCase().includes(q.toLowerCase());
+    const list = [...all, ...(now.model && !all.some((m) => m.id === now.model) ? [{ id: now.model, name: modelName(now.model) }] : []), { id: "", name: "Agent's default" }];
+    const some = q ? list.filter(hit) : list;
+    return some.length || !q ? some : [{ id: q, name: `Use "${q}"`, typed: true }];
+  }
+  choose(r, model, cx) { this.open = null; this.set(r, { model }, cx); }
+  // The height ends in the middle of a line, so it shows that there is more to scroll to.
   menu(t, r) {
-    const now = this.of(r), list = [{ id: "", name: "Agent's default" }, ...(this.lists[now.agent] ?? [])];
-    return v_flex().w(230).p(5).rounded(10).bg(t.popover).border(1).border_color(t.border).shadow_lg()
-      .child(v_flex().id(`${r}-list`).max_h(230).overflow_y_scrollbar().children(list.map((m) => h_flex().id(`${r}-m-${m.id || "default"}`).h(28).px(8).gap(6).flex_none().items_center().rounded(6).cursor_pointer().hover((s) => s.bg(t.hover))
-        .on_click((_e, cx) => { this.models[r].set_value(m.id); this.open = null; this.set(r, { model: m.id }, cx); })
-        .child(div().flex_1().min_w(0).truncate().text_size(12.5).text_color(t.foreground).child(m.name)).when(Boolean(m.now), (el) => el.child(div().flex_none().text_size(11).text_color(t.dim).child(m.now)))
-        .child(div().w(13).flex_none().when(m.id === now.model, (el) => el.child(ico("check", 13).text_color(t.accent)))))))
-      .child(h_flex().mt(5).h(28).px(8).items_center().rounded(6).bg(t.background).border(1).border_color(t.input).child(Input.new(this.models[r]).w_full().h_full().text_size(12).text_color(t.foreground)));
+    const now = this.of(r), list = this.found(r), head = (text) => div().flex_none().px(8).pt(8).pb(3).text_size(11).text_color(t.dim).child(text);
+    const row = (m) => h_flex().id(`${r}-m-${m.id || "default"}`).h(28).px(8).gap(6).flex_none().items_center().rounded(6).cursor_pointer().hover((s) => s.bg(t.hover)).on_click((_e, cx) => this.choose(r, m.id, cx))
+      .child(div().flex_1().min_w(0).truncate().text_size(12.5).text_color(t.foreground).child(m.name)).when(Boolean(m.now), (el) => el.child(div().flex_none().text_size(11).text_color(t.dim).child(m.now)))
+      .child(div().w(13).flex_none().when(m.id === now.model, (el) => el.child(ico("check", 13).text_color(t.accent))));
+    const newest = list.filter((m) => m.now), exact = list.filter((m) => !m.now);
+    return v_flex().w(250).p(5).rounded(10).bg(t.popover).border(1).border_color(t.border).shadow_lg()
+      .child(h_flex().h(30).px(8).gap(7).items_center().rounded(7).bg(t.background).border(1).border_color(t.input).child(ico("scout", 13).text_color(t.dim)).child(Input.new(this.find).flex_1().h_full().text_size(12.5).text_color(t.foreground)))
+      .child(v_flex().id(`${r}-list`).max_h(326).overflow_y_scrollbar().mode("always")
+        .when(newest.length > 0, (el) => el.child(head("Follows new releases")).children(newest.map(row)))
+        .when(exact.length > 0, (el) => el.child(head(exact[0].typed ? "Not in the list. The agent must know this name" : `${newest.length ? "One exact version" : "Models"} · ${exact.filter((m) => m.id).length}`)).children(exact.map(row))));
   }
   model(t, r) {
     const open = this.open === r;
-    return Popover.new(`${r}-model`).anchor("top_right").open(open).on_open_change((v, cx) => { this.open = v ? r : null; cx.notify(); })
+    return Popover.new(`${r}-model`).anchor("top_right").open(open).on_open_change((v, cx) => { this.open = v ? r : null; if (v) { this.find.set_value(""); this.find.focus(); } cx.notify(); })
       .trigger(h_flex().id(`${r}-model-btn`).w(170).flex_none().h(30).px(9).gap(6).items_center().rounded(8).cursor_pointer().bg(t.background).border(1).border_color(open ? t.accent : t.input).hover((s) => s.bg(t.hover))
         .child(div().flex_1().min_w(0).truncate().text_size(12.5).text_color(t.foreground).child(this.label(r))).child(ico("down", 13).text_color(t.dim)))
       .content(div().pt(4).child(this.menu(t, r)));
