@@ -1,17 +1,31 @@
 // The sidebar: what needs the person first (answerable in place), then every space with its crew.
 import { div, image, svg } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
-import { agents, openOverlay, run, setAgentOrder, setBadge, setShared, shared, spaces, theme } from "herdr";
-import { ROLE_INFO, age, agentLine, changes, counts, firstLine, headline, needs, nowTasks, planWaits, openQuestions, stepLine, taskState } from "./model.js";
+import { agents, exec, home, openOverlay, panes, run, setAgentOrder, setBadge, setShared, shared, spaces, terminals, theme, window } from "herdr";
+import { age, agentState, counts, firstLine, headline, needs, nowTasks, planWaits, openQuestions, plural, repoState, stepLine, taskState } from "./model.js";
 import { Store, openLead, peek } from "./store.js";
-import { TOKENS, avatar, button, card, clip, diffstat, glyph, ico, segments, spaceFill, tone } from "./ui.js";
+import { TOKENS, avatar, button, clip, glyph, ico, spaceFill, tone } from "./ui.js";
 
-const SHOWN = 3;
+const SHOWN = 4;
 // Agents put a status mark before their title ("✳ Fix login"); the row has its own.
 const titleOf = (a) => (a.title ?? "").replace(/^[^\p{L}\p{N}\p{Ps}"'~/]+/u, "").trim() || a.program?.name || a.address;
 
 export class Side {
-  constructor(cx) { this.store = new Store(cx); this.width = 300; cx.timer.every(500, () => this.publish()); }
+  constructor(cx) {
+    this.store = new Store(cx); this.width = 300; this.git = new Map();
+    cx.timer.every(500, () => this.publish());
+    cx.timer.after(300, (cx) => this.look(cx)); cx.timer.every(15000, (cx) => this.look(cx));
+  }
+  // The folder a space shows first; its git state is read quietly, one space at a time.
+  folder(s) { const tab = s.tabs.find((x) => x.active)?.id; return panes().find((p) => p.tab === tab && p.cwd)?.cwd ?? s.folder; }
+  look(cx) {
+    if (this.looking || !window()?.visible) return;
+    this.looking = true;
+    cx.spawn(async (cx) => {
+      for (const s of spaces()) if (!s.machine && s.branch) { const r = await exec("git", ["--no-optional-locks", "-C", this.folder(s), "status", "--porcelain", "--branch"], { timeout: 5000 }).catch(() => null); this.git.set(s.id, r?.code === 0 ? repoState(r.stdout) : null); }
+      this.looking = false; cx.notify();
+    });
+  }
 
   // For Sidekick's top bar: which spaces wait for an answer, and a colour for each new space. Written only when it changed.
   publish() {
@@ -32,20 +46,13 @@ export class Side {
     return { list, known };
   }
 
+  // What waits for you. In another space it can be settled right here; for the shown one, the panel has it.
   need(t, n, space) {
-    if (n.kind === "prompt") return this.slim(t, `need-${n.terminal}`, "blocked", n.text, `${space.name} · ${n.role ? "Lead" : "Waits in its terminal"}`, n.at, () => run("agent.focus", { terminal: n.terminal }));
-    const job = this.store.job(n.space), open = (_e, cx) => openLead(cx, n.space, job, n.q ? { question: n.q.id } : { plan: true });
-    const id = `need-${n.space}-${n.q?.id ?? n.kind}`, quick = (n.q?.options ?? []).slice(0, 3);
-    return v_flex().id(id).flex_none().p(11).gap(8).rounded(10).bg(t.blocked + "14").border(1).border_color(t.blocked + "40").cursor_pointer().hover((s) => s.bg(t.blocked + "20")).on_click(open)
-      .child(h_flex().gap(7).items_center().text_size(11.5)
-        .child(ico(n.kind === "plan" ? "lead" : "question", 13).text_color(t.blocked))
-        .child(div().flex_1().min_w(0).truncate().font_medium().text_color(t.muted).child(`${space.name} · ${n.role ? ROLE_INFO[n.role].name : "Agent"}`))
-        .child(div().flex_none().text_color(t.dim).child(age(Date.now() - n.at))))
-      .child(div().whitespace_normal().text_size(13).line_height("18px").text_color(t.foreground).child(clip(n.text, 130)))
-      .child(h_flex().flex_wrap().gap(6)
-        .children(quick.map((o, i) => button(t, `${id}-o${i}`, clip(o.label, 26), (cx) => cx.spawn(async (cx) => { await this.store.act(cx, n.q.id, "answer", n.space, { id: n.q.id, text: o.label }); }), { busy: this.store.busy.has(n.q.id), tip: o.note })))
-        .when(n.kind === "plan", (el) => el.child(button(t, `${id}-yes`, "Approve", (cx) => cx.spawn(async (cx) => { await this.store.act(cx, `plan-${n.space}`, "approve", n.space); }), { busy: this.store.busy.has(`plan-${n.space}`) })))
-        .child(button(t, `${id}-open`, n.kind === "plan" ? "See the plan" : quick.length ? "Something else…" : "Reply", (cx) => open(null, cx), { kind: "ghost" })));
+    if (n.kind === "prompt") return this.line(t, `need-${n.terminal}`, "blocked", clip(n.text, 70), `${space.name} · Waiting in its terminal`, n.at, () => run("agent.focus", { terminal: n.terminal }));
+    const job = this.store.job(n.space), open = (cx) => openLead(cx, n.space, job, n.q ? { question: n.q.id } : { plan: true }), id = `need-${n.space}-${n.q?.id ?? n.kind}`, plan = n.kind === "plan";
+    const pill = (key, label, busyKey, cmd, args, tip) => button(t, `${id}-${key}`, clip(label, 24), (cx) => cx.spawn(async (cx) => { await this.store.act(cx, busyKey, cmd, n.space, args); }), { busy: this.store.busy.has(busyKey), tip });
+    return this.line(t, id, "blocked", clip(n.text, 120), `${space.name} · ${plan ? "Plan to approve" : "Lead asks"}`, n.at, open, space.active ? null : h_flex().flex_wrap().gap(5).pt(5)
+      .children(plan ? [pill("yes", "Approve", `plan-${n.space}`, "approve")] : (n.q.options ?? []).slice(0, 3).map((o, i) => pill(`o${i}`, o.label, n.q.id, "answer", { id: n.q.id, text: o.label }, o.note))));
   }
 
   // Finished while you looked elsewhere, in any space. Herdr's toast goes away; this stays until you open it.
@@ -56,61 +63,58 @@ export class Side {
       return [{ a, space, job, title: job ? firstLine(job.goal) : titleOf(a) }];
     }).sort((x, y) => (y.a.since ?? 0) - (x.a.since ?? 0));
   }
-  // One line to click: an agent that finished, or one that waits in its own terminal.
-  slim(t, id, status, title, sub, at, onClick) {
-    const c = t[status];
-    return h_flex().id(id).flex_none().px(10).py(7).gap(9).items_center().rounded(9).bg(c + "14").border(1).border_color(c + "33").cursor_pointer().hover((s) => s.bg(c + "22")).on_click((_e, cx) => onClick(cx))
-      .child(glyph(t, status, 14))
-      .child(v_flex().flex_1().min_w(0).child(div().truncate().text_size(12.5).line_height("17px").font_medium().text_color(t.foreground).child(title))
-        .child(div().truncate().text_size(11.5).line_height("15px").text_color(t.muted).child(sub)))
-      .child(div().flex_none().text_size(11).text_color(t.dim).child(at ? age(Date.now() - at) : ""));
+  // An inbox line: its mark, what it is, where, and when.
+  line(t, id, status, title, sub, at, onClick, extra) {
+    return h_flex().id(id).flex_none().px(8).py(7).gap(10).items_start().rounded(9).cursor_pointer().hover((s) => s.bg(t.hover)).on_click((_e, cx) => onClick(cx))
+      .child(div().pt(2).child(glyph(t, status, 14)))
+      .child(v_flex().flex_1().min_w(0).gap(1)
+        .child(h_flex().gap(8).items_start().child(div().flex_1().min_w(0).whitespace_normal().text_size(13).line_height("18px").font_medium().text_color(t.foreground).child(title)).child(div().flex_none().text_size(11).line_height("18px").text_color(t.dim).child(at ? age(Date.now() - at) : "")))
+        .child(div().truncate().text_size(11.5).line_height("16px").text_color(t.dim).child(sub)).when(Boolean(extra), (el) => el.child(extra)));
   }
 
-  // `now`: what it is doing this moment, as a second line.
-  row(t, id, status, title, meta, onClick, terminal, now) {
-    return h_flex().id(id).h(now ? 42 : 28).px(8).gap(9).items_center().rounded(7).cursor_pointer().hover((s) => s.bg(t.hover)).on_click((_e, cx) => { cx.stop_propagation(); onClick(cx); })
-      .child(glyph(t, status, 13))
-      .child(v_flex().flex_1().min_w(0).child(div().truncate().text_size(12.5).line_height("17px").text_color(status === "queued" || status === "idle" ? t.dim : status === "done" ? t.muted : t.foreground).child(title))
+  // One agent or task under its space. `now`: what it is doing this moment.
+  row(t, id, mark, status, title, meta, onClick, terminal, now) {
+    return h_flex().id(id).h(now ? 42 : 28).px(8).gap(9).items_center().rounded(8).cursor_pointer().hover((s) => s.bg(t.hover)).on_click((_e, cx) => { cx.stop_propagation(); onClick(cx); })
+      .child(mark)
+      .child(v_flex().flex_1().min_w(0).child(div().truncate().text_size(12.5).line_height("17px").text_color(["working", "blocked"].includes(status) ? t.foreground : t.muted).child(title))
         .when(Boolean(now), (el) => el.child(div().truncate().text_size(11.5).line_height("16px").text_color(t.dim).child(now))))
-      .child(div().flex_none().text_size(11).text_color(status === "blocked" ? t.blocked : t.dim).child(meta))
-      .when(Boolean(terminal), (el) => el.child(div().id(`${id}-term`).flex_none().text_color(t.dim).hover((s) => s.text_color(t.foreground)).tooltip("Look at its terminal")
+      .child(div().flex_none().text_size(11).text_color(t.dim).child(meta))
+      .when(Boolean(terminal), (el) => el.child(div().id(`${id}-term`).flex_none().text_color(t.dim).opacity(0.7).hover((s) => s.opacity(1).text_color(t.foreground)).tooltip("Look at its terminal")
         .on_click((_e, cx) => { cx.stop_propagation(); peek(terminal); }).child(ico("terminal", 13))));
   }
 
-  // Agents the person started themselves stay visible next to the crew.
+  // Agents the person started themselves: the program's own icon, and its state at the end of the line.
   others(t, space, known) {
-    return agents().filter((a) => a.space === space.id && !known.has(a.address)).map((a) => {
-      const fresh = a.status === "done", p = a.program, icon = p?.icon ? (p.tint ? svg(p.icon).size(13).flex_none().text_color(t.muted) : image(p.icon).size(13).flex_none()) : null;
-      return this.row(t, `agent-${a.address}`, a.status, titleOf(a), fresh ? "Finished" : a.status === "blocked" ? "Needs you" : a.since ? age(Date.now() - a.since) : "", () => run("agent.focus", { terminal: a.address })).when(fresh, (el) => el.bg(t.done + "14")).when(Boolean(icon), (el) => el.child(icon));
-    });
+    const all = panes(), here = this.folder(space), base = (p) => (p ?? "").split("/").filter(Boolean).at(-1), helpers = terminals().filter((x) => x.parent && x.state === "live");
+    // Where it works, only when that is not the space's own folder.
+    const say = (a) => { const cwd = all.find((p) => p.pane === a.pane)?.cwd, n = helpers.filter((x) => x.parent === a.address).length; return [agentState(a.status, a.since ? Date.now() - a.since : null), cwd && cwd !== here ? base(cwd) : null, n ? plural(n, "helper") : null].filter(Boolean).join(" · "); };
+    const tabs = new Set(space.tabs.map((x) => x.id)), mark = (p) => (p?.icon ? (p.tint ? svg(p.icon).size(14).flex_none().text_color(t.muted) : image(p.icon).size(14).flex_none()) : ico("terminal", 14).text_color(t.dim));
+    // A dev server, an editor: anything in a pane that is neither an agent nor an empty shell.
+    const programs = all.filter((p) => tabs.has(p.tab) && p.terminal && !p.status && !known.has(p.terminal) && p.program && !p.program.shell && !p.program.agent)
+      .map((p) => this.row(t, `prog-${p.terminal}`, mark(p.program), "idle", p.name || p.program.name, base(p.cwd), () => { run("space.select", { id: space.id }); run("tab.select", { id: p.tab }); }));
+    return [...agents().filter((a) => a.space === space.id && !known.has(a.address)).map((a) => {
+      const icon = mark(a.program), quiet = a.status === "idle";
+      return this.row(t, `agent-${a.address}`, icon, a.status, titleOf(a), "", () => run("agent.focus", { terminal: a.address }), null, say(a)).when(!quiet, (el) => el.child(glyph(t, a.status, 13)));
+    }), ...programs];
   }
 
+  // A space, and under it everything that runs there. The shown one also lists its crew's tasks.
   space(t, s, i, known) {
-    const job = this.store.job(s.id), c = counts(job), fill = spaceFill(s.id, i, shared("space.colors")), now = Date.now(), d = changes(job);
-    const mine = agents().filter((a) => a.space === s.id && !known.has(a.address)), others = this.others(t, s, known), states = nowTasks(job).map((x) => taskState(job, x)), line = headline(job);
-    const waiting = c.blocked || job?.plan === "proposed", ready = Boolean(job?.report);
+    const job = this.store.job(s.id), c = counts(job), now = Date.now(), others = this.others(t, s, known), line = headline(job), git = this.git.get(s.id);
+    const about = [s.branch ?? this.folder(s)?.replace(home(), "~"), git?.changed ? `${git.changed} changed` : null, git?.ahead ? `${git.ahead} to push` : null].filter(Boolean).join(" · ");
     const menu = () => openOverlay({ mod: "sheet-side", kind: "popup", width: 220, height: 260, props: { menu: "space", space: s.id } });
-    const select = (_e, cx) => (s.active ? openLead(cx, s.id, job) : run("space.select", { id: s.id }));
-    return v_flex().id(`space-${s.id}`).flex_none().rounded(10).p(s.active ? 9 : 0).gap(8).cursor_pointer().on_click(select).on_mouse_down("right", menu)
-      .when(s.active, (el) => card(t, el).my(2)).when(!s.active, (el) => el.px(10).py(8).hover((x) => x.bg(t.hover)))
-      .child(h_flex().gap(9).items_center()
-        .child(avatar(s.name, fill, s.active ? 24 : 22))
-        .child(v_flex().flex_1().min_w(0)
-          .child(div().truncate().text_size(13).line_height("17px").font_medium().text_color(s.active ? t.foreground : t.muted).child(s.name))
-          .child(h_flex().gap(5).items_center().text_size(11).line_height("15px")
-            .child(div().min_w(0).truncate().text_color(waiting || (!job && mine.some((a) => a.status === "blocked")) ? t.blocked : ready || (!job && mine.some((a) => a.status === "done")) ? t.done : t.dim).child(line ?? agentLine(mine) ?? s.branch ?? "No agents"))))
-        .when(d.add + d.del > 0, (el) => el.child(diffstat(t, d.add, d.del)))
-        .when(!s.active && i < 9, (el) => el.child(div().flex_none().text_size(11).text_color(t.dim).child(`${i + 1}`))))
-      .when(Boolean(job) && states.length > 0, (el) => el.child(div().when(s.active, (x) => x.px(1)).when(!s.active, (x) => x.pl(31)).child(segments(t, states, s.active ? 4 : 3))))
-      .when(s.active && Boolean(job), (el) => el
-        .child(div().px(1).whitespace_normal().text_size(12.5).line_height("17px").text_color(t.muted).child(clip(firstLine(job.goal), 110)))
-        .child(v_flex().mx(-5).gap(1)
-          .child(h_flex().id(`lead-${s.id}`).h(28).px(8).gap(9).items_center().rounded(7).hover((x) => x.bg(t.hover)).on_click((_e, cx) => { cx.stop_propagation(); openLead(cx, s.id, job); })
-            .child(ico("lead", 13).text_color(t.accent)).child(div().flex_none().text_size(12.5).font_medium().text_color(t.foreground).child("Lead"))
-            .child(div().flex_1().min_w(0).truncate().text_size(12).text_color(t.dim).child(job.report ? "Finished" : job.plan === "proposed" ? "Waiting for your approval" : job.lead.now ?? "")))
-          .children(nowTasks(job).map((x) => { const st = taskState(job, x);
-            return this.row(t, `task-${s.id}-${x.id}`, st, x.title, st === "blocked" ? "asks you" : st === "working" ? age(now - x.started) : ROLE_INFO[x.role].name, (cx) => openLead(cx, s.id, job, { task: x.id }), st === "queued" ? null : x.terminal, st === "working" ? stepLine(x.steps?.at(-1), true) : null); }))))
-      .when(others.length > 0, (el) => el.child(v_flex().mx(-5).when(!s.active, (x) => x.ml(22)).gap(1).children(others)));
+    const crew = !job ? [] : [this.row(t, `lead-${s.id}`, ico("lead", 13).text_color(t.accent), job.report ? "done" : "working", "Lead", s.active ? "" : line, (cx) => openLead(cx, s.id, job), null, s.active && !job.report ? (planWaits(job) ? "Waiting for your approval" : job.lead.now) : null).when(c.total > 0, (el) => el.child(div().flex_none().text_size(11).text_color(t.dim).child(`${c.done}/${c.total}`))),
+      ...(!s.active ? [] : nowTasks(job).map((x) => { const st = taskState(job, x);
+        return this.row(t, `task-${s.id}-${x.id}`, glyph(t, st, 13), st, x.title, st === "working" ? age(now - x.started) : "", (cx) => openLead(cx, s.id, job, { task: x.id }), st === "working" || st === "blocked" ? x.terminal : null, st === "working" ? stepLine(x.steps?.at(-1), true) : null); }))];
+    const under = [...crew, ...others];
+    return v_flex().flex_none().gap(1).pb(under.length ? 6 : 0)
+      .child(h_flex().id(`space-${s.id}`).h(42).px(8).gap(10).items_center().rounded(10).cursor_pointer().when(s.active, (el) => el.bg(t.selected)).when(!s.active, (el) => el.hover((x) => x.bg(t.hover)))
+        .on_click((_e, cx) => (s.active ? openLead(cx, s.id, job) : run("space.select", { id: s.id }))).on_mouse_down("right", menu)
+        .child(avatar(s.name, spaceFill(s.id, i, shared("space.colors")), 24))
+        .child(v_flex().flex_1().min_w(0).child(div().truncate().text_size(13).line_height("17px").font_medium().text_color(t.foreground).child(s.name)).child(div().truncate().text_size(11.5).line_height("16px").text_color(t.dim).child(about)))
+        .when(!s.active && i < 9, (el) => el.child(div().flex_none().text_size(11).text_color(t.dim).tooltip(`⌘${i + 1}`).id(`n-${s.id}`).child(String(i + 1)))))
+      // the hairline ties the lines to their space
+      .when(under.length > 0, (el) => el.child(h_flex().pl(19).items_stretch().child(div().w(1).flex_none().my(3).bg(t.foreground + "14")).child(v_flex().flex_1().min_w(0).pl(6).gap(1).children(under))));
   }
 
   rail(t, all, list, known) {
@@ -129,12 +133,11 @@ export class Side {
     setAgentOrder(agents().map((a) => a.address));
     const root = v_flex().id("crew-side").size_full().bg(t.chrome).min_h(0).on_size_change((size, cx) => { if (Math.abs(size.width - this.width) > 1) { this.width = size.width; cx.notify(); } });
     if (this.width < 160) return root.child(this.rail(t, all, shown, known));
-    const head = (title, n, color) => h_flex().flex_none().h(26).px(8).gap(6).items_center().text_size(11.5).font_medium().text_color(color ?? t.dim).child(title).when(n > 0, (el) => el.child(div().opacity(0.8).child(String(n))));
-    return root.child(v_flex().id("crew-scroll").flex_1().min_h(0).px(8).pb(8).gap(3).overflow_y_scrollbar().mode("hover")
-      .when(shown.length > 0, (el) => el.child(head("Needs you", shown.length, t.blocked)).child(v_flex().flex_none().gap(6).pb(8).children(shown.slice(0, SHOWN).map((n) => this.need(t, n, byId.get(n.space)))))
-        .when(shown.length > SHOWN, (x) => x.child(div().px(8).pb(8).text_size(11.5).text_color(t.dim).child(`${shown.length - SHOWN} more below`))))
-      .when(done.length > 0, (el) => el.child(head("Finished", done.length, t.done)).child(v_flex().flex_none().gap(5).pb(8).children(done.slice(0, 5).map((d) => this.slim(t, `done-${d.a.address}`, "done", d.title, `${d.space.name} · ${d.job ? "Crew" : d.a.program?.name ?? "Agent"}`, d.a.since, (cx) => (d.job ? openLead(cx, d.space.id, d.job) : run("agent.focus", { terminal: d.a.address })))))))
-      .child(h_flex().flex_none().items_center().justify_between().child(head("Spaces", all.length)).child(button(t, "new-space", null, () => run("space.new"), { kind: "ghost", icon: "plus", tip: "New space" })))
+    const head = (title, n) => h_flex().flex_none().h(28).px(8).gap(7).items_center().text_size(11.5).font_medium().text_color(t.dim).child(title).when(n > 0, (el) => el.child(div().opacity(0.7).child(String(n))));
+    const inbox = [...shown.slice(0, SHOWN).map((n) => this.need(t, n, byId.get(n.space))), ...done.slice(0, 5).map((d) => this.line(t, `done-${d.a.address}`, "done", clip(d.title, 70), `${d.space.name} · ${d.job ? "Crew finished" : "Finished"}`, d.a.since, (cx) => (d.job ? openLead(cx, d.space.id, d.job) : run("agent.focus", { terminal: d.a.address }))))], more = shown.length + done.length - inbox.length;
+    return root.child(v_flex().id("crew-scroll").flex_1().min_h(0).px(8).pb(10).gap(2).overflow_y_scrollbar().mode("hover")
+      .when(inbox.length > 0, (el) => el.child(head("Inbox", shown.length + done.length)).children(inbox).when(more > 0, (x) => x.child(div().pl(32).text_size(11.5).text_color(t.dim).child(`${more} more`))).child(div().h(10).flex_none()))
+      .child(h_flex().flex_none().items_center().justify_between().child(head("Spaces")).child(button(t, "new-space", null, () => run("space.new"), { kind: "ghost", icon: "plus", tip: "New space" })))
       .children(all.map((s, i) => this.space(t, s, i, known))));
   }
 }

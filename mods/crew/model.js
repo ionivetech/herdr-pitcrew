@@ -102,8 +102,16 @@ export function mask(text) {
     .replace(/\b[\w.+-]+@[\w-]+\.[\w.-]+\b/g, "[email]")
     .replace(/(?<![\w.])(\+\d[\d -]{8,16}\d|\d{10,17})(?![\w.])/g, "[number]");
 }
-// The person's own agents in one line, what matters first: "1 finished · 2 working".
-export const agentLine = (list) => [["blocked", "waiting for you"], ["done", "finished"], ["working", "working"]].map(([s, w]) => [list.filter((a) => a.status === s).length, w]).filter(([n]) => n).map(([n, w]) => `${n} ${w}`).join(" · ") || (list.length ? plural(list.length, "agent") : null);
+// `git status --porcelain --branch` as {changed, ahead}; null when the folder is no repo.
+export function repoState(text) {
+  const [head, ...files] = (text ?? "").split("\n").filter(Boolean);
+  return head?.startsWith("## ") ? { changed: files.length, ahead: Number(/\[ahead (\d+)/.exec(head)?.[1] ?? 0) } : null;
+}
+// An agent's state in words: "Working for 3m", "Finished 5m ago".
+export function agentState(status, ms) {
+  const t = ms == null ? "" : age(ms), now = t === "now";
+  return status === "working" ? (t && !now ? `Working for ${t}` : "Working") : status === "blocked" ? "Waiting for you" : status === "done" ? (!t || now ? "Just finished" : `Finished ${t} ago`) : t && !now ? `Idle for ${t}` : "Idle";
+}
 export function headline(job) {
   if (!job) return null;
   const c = counts(job);
