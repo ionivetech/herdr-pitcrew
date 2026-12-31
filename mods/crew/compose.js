@@ -1,4 +1,4 @@
-// Where the person writes: many lines, pasted or dropped images, attached files. Enter is a new line, ⌘↵ sends.
+// Where the person writes: many lines, pasted or dropped images, attached files. Like an agent's terminal: Enter sends, Shift+Enter is a new line.
 import { div, image } from "gpui-kit";
 import { h_flex, v_flex, Textarea, TextareaState } from "gpui-base";
 import { appHome, exec, notify, pickFiles } from "herdr";
@@ -18,12 +18,16 @@ export async function keepImage(from) {
   return r?.code === 0 ? file : null;
 }
 
+// The text area has its own Enter, bound at its own depth. "> !none" matches that same depth whatever its context is called,
+// and there the newer binding wins. Call once per view, never in render.
+export const bindEnter = (cx) => cx.bind_keys([["enter", "crew_send"], ["shift-enter", "crew_newline"], ["alt-enter", "crew_newline"]].map(([keystroke, action]) => ({ keystroke, action, context: "CrewWrite > !none" })));
+
 export class Composer {
   // Made in a task or a handler, never in render: it owns a text state. `onSend(cx, text)` resolves true once it was delivered.
   constructor(placeholder, onSend, [min, max] = [2, 12]) {
     this.files = []; this.big = false; this.rows = [min, max]; this.onSend = onSend; this.busy = false;
     this.state = TextareaState.new({ placeholder, rows: min }); this.state.set_auto_grow(min, max);
-    this.state.on("change", (_e, cx) => cx.notify()); this.state.on("submit", (_e, cx) => this.send(cx));
+    this.state.on("change", (_e, cx) => cx.notify()); this.state.on("submit", (e, cx) => { if (!e?.shift) this.send(cx); });
     this.state.on("focus", (_e, cx) => { this.on = true; cx.notify(); }); this.state.on("blur", (_e, cx) => { this.on = false; cx.notify(); });
     this.state.on("paste_other", (_e, cx) => cx.spawn(async (cx) => { const f = await keepImage(); if (f) this.put([f], cx); else notify({ title: "Nothing to paste", body: "The clipboard holds no text or image", level: "info", timeout: 3000 }); }));
   }
@@ -45,9 +49,9 @@ export class Composer {
     const empty = !this.state.value().trim() && !this.files.length, tall = Boolean(label) || this.big;
     const attach = button(t, `${id}-clip`, null, (cx) => cx.spawn(async (cx) => { const p = await pickFiles({ prompt: "Attach", multiple: true }).catch(() => null); if (p) this.add(p, cx); }), { kind: "ghost", icon: "clip", tip: "Attach files. You can also paste (⌘V) or drop an image" });
     const grow = button(t, `${id}-big`, null, (cx) => { this.grow(); this.focus(); cx.notify(); }, { kind: "ghost", icon: "expand", tip: this.big ? "Smaller" : "More room to write" });
-    const send = button(t, `${id}-send`, label ?? null, (cx) => this.send(cx), { kind: empty && !label ? "ghost" : "primary", icon: "send", busy: this.busy, off: empty, tip: "⌘↵" });
+    const send = button(t, `${id}-send`, label ?? null, (cx) => this.send(cx), { kind: empty && !label ? "ghost" : "primary", icon: "send", busy: this.busy, off: empty, tip: "Enter sends · Shift+Enter for a new line" });
     const field = Textarea.new(this.state).w_full().px(6).py(4).text_size(13).line_height("20px").text_color(t.foreground);
-    return v_flex().id(id).flex_none().gap(4).p(5).rounded(12).bg(t.foreground + "0a").border(1).border_color(this.on ? t.foreground + "40" : t.foreground + "14").on_drop((e, cx) => this.add(e.paths, cx))
+    return v_flex().id(id).key_context("CrewWrite").on_action("crew_send", (_e, cx) => this.send(cx)).on_action("crew_newline", (_e, cx) => { this.state.replace("\n"); cx.notify(); }).flex_none().gap(4).p(5).rounded(12).bg(t.foreground + "0a").border(1).border_color(this.on ? t.foreground + "40" : t.foreground + "14").on_drop((e, cx) => this.add(e.paths, cx))
       .when(tall, (el) => el.child(field))
       .when(this.files.length > 0, (el) => el.child(h_flex().flex_wrap().gap(6).px(4).children(this.files.map((f, i) =>
         h_flex().h(38).pl(5).pr(3).gap(7).items_center().rounded(8).bg(t.hover).text_size(12).text_color(t.muted).tooltip(f).id(`${id}-f${i}`)

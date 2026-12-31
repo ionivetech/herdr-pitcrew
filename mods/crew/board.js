@@ -5,7 +5,7 @@ import { h_flex, v_flex } from "gpui-base";
 import { run, settings, shared, spaces, theme, window } from "herdr";
 import { KINDS, ROLE_INFO, activity, age, changes, clock, counts, firstLine, leadQuestions, modelName, nowTasks, openQuestions, planWaits, plural, short, stepLine, taskOf, repos, taskState, toAccept, tokens } from "./model.js";
 import { icon } from "./resolve.js";
-import { Composer } from "./compose.js";
+import { Composer, bindEnter } from "./compose.js";
 import { addNote, draftCommit, endReview, openDiff, openReview, reviewedRoots } from "./sidekick.js";
 import { Store, liveStatus, openRoles, peek, resume, startLead } from "./store.js";
 import { LABEL, button, card, clip, diffstat, facts, glyph, ico, segments, tone } from "./ui.js";
@@ -13,6 +13,7 @@ import { LABEL, button, card, clip, diffstat, facts, glyph, ico, segments, tone 
 export class Board {
   constructor(cx) {
     this.store = new Store(cx); this.fresh = false; this.pads = new Map(); this.open = new Set(); this.tab = "overview"; this.view = null; this.past = false; this.seen = shared("crew.focus")?.n;
+    bindEnter(cx);
     cx.timer.every(150, (cx) => this.tick(cx));
     // Files change under a running worker, and in your own hands: the task on screen is read again from git.
     cx.timer.every(4000, (cx) => { if (window()?.visible && this.view) this.reread(cx, this.view); });
