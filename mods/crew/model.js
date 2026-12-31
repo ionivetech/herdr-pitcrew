@@ -35,7 +35,7 @@ export const leadQuestions = (job) => (job?.questions ?? []).filter((q) => !q.an
 // A long plan runs in rounds. What matters now: this round, and anything older that is not over.
 export const nowTasks = (job) => (job?.tasks ?? []).filter((x) => (x.round ?? 1) === (job.round ?? 1) || !x.ended);
 // A round goes by the name the plan gives it ("Wave 3"), and what comes next by the start of its line.
-export const jobName = (job) => job.title ?? firstLine(job.goal);
+export const jobName = (job) => job.title ?? plain(firstLine(job.goal));
 export const roundName = (job, n = job.round ?? 1) => job.names?.[n] ?? `Round ${n}`;
 export const nextName = (job) => { const s = /^[^:：–—(]+/.exec(job?.later?.[0] ?? "")?.[0].trim(); return s && s.length <= 24 ? s : "Next round"; };
 // What the lead settled for a worker on its own judgement, this round: the person may see it differently.
@@ -67,7 +67,18 @@ export function needs(states) {
 // What a worker did, in its own order. `icon` is a file in icons/.
 export const KINDS = { read: { verb: "Read", now: "Reading", icon: "file" }, search: { verb: "Searched", now: "Searching", icon: "scout" }, edit: { verb: "Edited", now: "Editing", icon: "pencil" }, run: { verb: "Ran", now: "Running", icon: "terminal" }, note: { verb: "", icon: "bulb" }, };
 // `busy`: the step a worker is on right now ("Editing a.ts"), else one it finished ("Edited a.ts").
-export const stepLine = (s, busy) => { const k = KINDS[s?.kind] ?? KINDS.note; return s ? `${(busy && k.now) || k.verb} ${s.text}`.trim() : ""; };
+export const stepLine = (s, busy) => { const k = KINDS[s?.kind] ?? KINDS.note; return !s ? "" : s.cmd ? s.text : `${(busy && k.now) || k.verb} ${s.kind === "run" ? command(s.text) : plain(s.text)}`.trim(); };
+// Text for reading, not for copying: no backticks, and a long path by its last two names.
+export const plain = (s) => String(s ?? "").replaceAll("`", "").replace(/(?<![\w:/.])(?:~|\/(?:Users|home|private|tmp|var))(?:\/[^\s"':;,()]+){3,}/g, (p) => p.split("/").slice(-2).join("/"));
+// A result in one line: its first sentence, without a leading confidentiality label (the task's own page keeps that).
+export const gist = (s) => { const x = plain(s).replace(/^\W*(PUBLIC|INTERNAL|CONFIDENTIAL|RESTRICTED)\b[\s.:\])*-]*/, "").trim(); return /^.{20,}?[.!?](?=\s|$)/s.exec(x)?.[0] ?? x; };
+// A bare command without its setup (cd, variables): what is left says what it does.
+export function command(s) {
+  let x = String(s).trim();
+  for (let i = 0; i < 6; i++) x = x.replace(/^(?:cd\s+\S+|export\s+\w+=(?:"[^"]*"|'[^']*'|\S*?)|\w+=(?:"[^"]*"|'[^']*'|\S*?))\s*(?:&&|;|\n)\s*/, "").replace(/^rtk (proxy )?/, "");
+  return plain(firstLine(x));
+}
+const LOOKS = /^(cat|sed -n|head|tail|ls|grep|rg|find|wc|nl|for)\b/, looks = (s) => s.kind === "run" && !s.cmd && LOOKS.test(command(s.text));
 // How a round runs: each entry is what goes on at the same time. For tasks that started, that is what really overlapped; for the rest,
 // what will: a task waits for the ones it comes after, and workers in one repo take turns.
 export function stages(all) {
@@ -92,8 +103,8 @@ const SORT = { read: "look", search: "look", edit: "edit", run: "run" };
 export function chapters(list) {
   const out = [];
   for (const s of list) {
-    const sort = SORT[s.kind], last = out.at(-1);
-    if (!sort || s.ok === false || s.live) out.push(s);
+    const sort = looks(s) ? "look" : SORT[s.kind], last = out.at(-1);
+    if (!sort || s.live || s.cmd || (s.ok === false && sort !== "look")) out.push(s);
     else if (last?.sort === sort && last.who === s.who) last.steps.push(s);
     else out.push({ sort, who: s.who, at: s.at, steps: [s] });
   }
@@ -104,7 +115,7 @@ export function chapterTitle({ sort, steps }) {
   if (sort === "run") return `Ran ${plural(steps.length, "command")}`;
   if (sort === "edit") { const f = of("edit"); return `Edited ${f.length > 2 ? plural(f.length, "file") : f.map(name).join(" and ")}`; }
   const r = of("read"), q = of("search").length, looked = q ? `searched ${q === 1 ? "once" : `${q} times`}` : "";
-  return !r.length ? cap(looked) : `Read ${r.length > 2 ? plural(r.length, "file") : r.map(name).join(" and ")}${q ? `, ${looked}` : ""}`;
+  return !r.length ? cap(looked) || "Looked through the code" : `Read ${r.length > 2 ? plural(r.length, "file") : r.map(name).join(" and ")}${q ? `, ${looked}` : ""}`;
 }
 // Everything that happened in a job, newest first: {at, who (a task id, "lead" or "you"), kind, text, out?, ok?, task?}.
 export function activity(job) {

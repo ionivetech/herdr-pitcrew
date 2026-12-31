@@ -203,11 +203,12 @@ export const commands = {
   },
   // `kind` and `text` open a step; `out` and `ok` finish the newest one.
   // Tool calls overlap, so theirs carry a `key`, and `end` once they are over.
-  step(space, { id, key, kind, text, out, ok, end }) {
+  // `cmd`: the command behind a step that has a description in plain words.
+  step(space, { id, key, kind, text, cmd, out, ok, end }) {
     update(space, (_s, j) => {
       const x = taskOf(need(j), id) ?? fail("no such task"), steps = (x.steps ??= []);
       let last = key && steps.find((s) => s.key === key);
-      if (text && !last) { steps.push({ at: Date.now(), ...(key ? { key } : {}), kind, text: line(mask(text), 400) }); x.now = line(mask(text), 160); }
+      if (text && !last) { steps.push({ at: Date.now(), ...(key ? { key } : {}), kind, text: line(mask(text), 400), ...(cmd ? { cmd: line(mask(cmd), 1500) } : {}) }); x.now = line(mask(text), 160); }
       last ??= steps.at(-1); if (last && end) last.end = true;
       if (last && out != null) last.out = line(mask(out), 600);
       if (last && ok != null) last.ok = Boolean(ok);

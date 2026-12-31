@@ -53,5 +53,8 @@ try {
   assert.match(m.waitsFor({ tasks: [W("t1", "a"), W("t2", "a")] }, { ...W("t2", "a") }), /turn in a|room/);
   const R = (kind, text, more) => ({ kind, text, ...more }), story = m.chapters([R("read", "a/x.js"), R("read", "y.js"), R("search", "foo"), R("read", "z.js"), R("run", "npm test", { ok: false }), R("edit", "a/x.js"), R("edit", "a/x.js"), { q: 1 }, R("run", "npm test")]);
   assert.deepEqual(story.map((x) => (x.sort ? m.chapterTitle(x) : x.text ?? "q")), ["Read 3 files, searched once", "npm test", "Edited x.js", "q", "npm test"], "small steps fold, a failure and a question stand alone");
+  assert.equal(m.command('cd /a/b && S=/private/tmp/x; export F="-O2 -g"\nrtk proxy go test ./...'), "go test ./..."); assert.equal(m.plain("baca ini /Users/x/Kerjaan/plans/CR-1/PLAN.md, `a`"), "baca ini CR-1/PLAN.md, a"); assert.equal(m.plain("https://a.b/home/c/d/e/f"), "https://a.b/home/c/d/e/f");
+  assert.equal(m.gist("INTERNAL. Files are checked by type now. See `a.go`."), "Files are checked by type now."); assert.equal(m.gist("[INTERNAL] Done"), "Done");
+  assert.deepEqual(m.chapters([R("run", "cd /a && cat x", { ok: false }), R("read", "y"), R("run", "Run the tests", { cmd: "go test" }), R("run", "Fix lint", { cmd: "x" })]).map((x) => (x.sort ? m.chapterTitle(x) : m.stepLine(x))), ["Read y", "Run the tests", "Fix lint"], "looking around folds, described commands read as they are");
   console.log("crew tests passed");
 } finally { fs.rmSync(home, { recursive: true, force: true }); }

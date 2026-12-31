@@ -11,7 +11,7 @@ const str = (description) => ({ type: "string", description }), list = (items, d
 const obj = (properties, required) => ({ type: "object", properties, required });
 const ID = str("Its id, such as t3");
 const ASK = (description, more) => ({ name: "ask", description: `${description} Offer 2 to 4 options when you can.`, inputSchema: obj({ question: str("One clear question"), ...more, options: list(obj({ label: str("Short answer"), note: str("What it means, in a few words"), suggested: { type: "boolean" } }, ["label"]), "Answers to pick from") }, ["question"]) });
-const RESULT = { result: str("What is true now, in one or two sentences"), tests: str("Which checks really ran, and how they went. Say so if something could not be checked"), left: str("What still has to happen, if anything") };
+const RESULT = { result: str("What works now that did not before, in one or two short sentences for someone who does not read code. No file, function or package names: the panel lists the files"), tests: str("Which checks really ran and how they went, in one or two short sentences. Say so if something could not be checked"), left: str("What still has to happen, if anything, in one or two short sentences") };
 const PARTS = "one short line each, starting with the plan's own name for it, such as \"Wave 3: limits per pod\"";
 const REVIEW = { security: str("Which security risks you checked in this change, and how each turned out. Never quote a secret's value"), findings: list(obj({ level: { type: "string", enum: ["high", "medium", "low"] }, text: str("The problem, and what could go wrong"), where: str("file:line") }, ["level", "text"]), "Every real problem, worst first. Empty if there is none") };
 const role = who === "lead" ? "lead" : taskOf(job(), who)?.role;

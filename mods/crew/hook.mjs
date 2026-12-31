@@ -16,7 +16,7 @@ if (guard) {
 const job = current(load(space)), me = lead ? job?.lead : taskOf(job, who);
 if (!me || (me.session && e.session_id && e.session_id !== me.session && e.hook_event_name !== "SessionStart")) process.exit(0); // another session, or a job that is gone
 const rel = (p) => { const r = path.relative(e.cwd ?? "", p ?? ""); return r && !r.startsWith("..") ? r : p ?? ""; };
-const STEP = { Read: () => ["read", rel(i.file_path)], Grep: () => ["search", `${i.pattern}${i.path ? ` in ${rel(i.path)}` : ""}`], Glob: () => ["search", i.pattern], Edit: () => ["edit", rel(i.file_path)], Write: () => ["edit", rel(i.file_path)], NotebookEdit: () => ["edit", rel(i.notebook_path)], Bash: () => ["run", (/\n/.test(String(i.command ?? "").trim()) && i.description) || String(i.command ?? "").replace(/^rtk (proxy )?/, "")], WebSearch: () => ["search", `the web for ${i.query}`], WebFetch: () => ["read", i.url], Skill: () => ["read", `the ${i.skill} skill`], ToolSearch: () => null };
+const STEP = { Read: () => ["read", rel(i.file_path)], Grep: () => ["search", `${i.pattern}${i.path ? ` in ${rel(i.path)}` : ""}`], Glob: () => ["search", i.pattern], Edit: () => ["edit", rel(i.file_path)], Write: () => ["edit", rel(i.file_path)], NotebookEdit: () => ["edit", rel(i.notebook_path)], Bash: () => (i.description ? ["run", i.description, String(i.command ?? "")] : ["run", String(i.command ?? "")]), WebSearch: () => ["search", `the web for ${i.query}`], WebFetch: () => ["read", i.url], Skill: () => ["read", `the ${i.skill} skill`], ToolSearch: () => null };
 const tail = (s) => String(s ?? "").trim().split("\n").slice(-12).join("\n").slice(-600);
 
 // Tokens this session added (input, cache writes and output, each message once); what was read back from the cache is kept apart.
@@ -43,8 +43,8 @@ else if (e.hook_event_name === "Stop") {
 } else if (name && !name.startsWith("mcp__crew__")) {
   const made = STEP[name] ? STEP[name]() : ["run", name.replace(/^mcp__/, "").replaceAll("__", " ")];
   if (made) {
-    const [kind, text] = made, end = e.hook_event_name !== "PreToolUse", failed = e.hook_event_name === "PostToolUseFailure", r = e.tool_response;
-    if (lead) commands.lead(space, { step: { kind, text } });
-    else commands.step(space, { id: who, key: e.tool_use_id, kind, text, end, ...(failed ? { ok: false, out: tail(e.error) } : end && kind === "run" ? { ok: true, out: tail(typeof r === "string" ? r : [r?.stdout, r?.stderr].filter(Boolean).join("\n")) } : {}) });
+    const [kind, text, cmd] = made, end = e.hook_event_name !== "PreToolUse", failed = e.hook_event_name === "PostToolUseFailure", r = e.tool_response;
+    if (lead) commands.lead(space, { step: { kind, text, cmd } });
+    else commands.step(space, { id: who, key: e.tool_use_id, kind, text, cmd, end, ...(failed ? { ok: false, out: tail(e.error) } : end && kind === "run" ? { ok: true, out: tail(typeof r === "string" ? r : [r?.stdout, r?.stderr].filter(Boolean).join("\n")) } : {}) });
   }
 }
