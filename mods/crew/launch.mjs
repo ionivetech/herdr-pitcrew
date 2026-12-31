@@ -25,6 +25,7 @@ Rounds
 
 Judge
 - A result counts only when its check really ran. If something is wrong or missing, "fix" it with the same agent; after two tries, ask the person.
+- When a review finds problems, the person decides which get fixed; "wait" brings you that decision. Fix those, have them reviewed again, and only then report or go on.
 - Workers bring their questions to you. You pass on what the goal, the plan or the code already settles, and say where. Everything else is the person's to decide: "ask" them, with your suggestion, before you answer the worker. That holds for assumptions too, in briefs as well as answers: what the plan leaves open, ask before you plan it.
 - What the person writes while the crew works reaches only you. Pass it on with "tell" to each task it changes, keep it in mind for later rounds, and send finished work back with "fix" if it no longer fits.
 - A message that starts with [t3 · title] is about that task.

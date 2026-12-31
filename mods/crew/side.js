@@ -2,7 +2,7 @@
 import { div, image, svg } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { agents, exec, focused, home, openOverlay, panes, run, setAgentOrder, setBadge, setShared, shared, spaces, terminals, theme, window } from "herdr";
-import { age, agentState, counts, firstLine, headline, needs, nowTasks, planWaits, openQuestions, plural, repoState, stepLine, taskState } from "./model.js";
+import { age, agentState, counts, firstLine, headline, needs, nowTasks, openFindings, planWaits, openQuestions, plural, repoState, stepLine, taskState } from "./model.js";
 import { Store, openLead, peek } from "./store.js";
 import { TOKENS, avatar, button, clip, glyph, ico, legible, spaceFill, tone } from "./ui.js";
 
@@ -30,7 +30,7 @@ export class Side {
   // For Sidekick's top bar: which spaces wait for an answer, and a colour for each new space. Written only when it changed.
   publish() {
     const all = spaces(), waiting = {}, colors = { ...(shared("space.colors") ?? {}) };
-    all.forEach((s, i) => { const job = this.store.job(s.id); if (planWaits(job) || openQuestions(job).length) waiting[s.id] = true; colors[s.id] ??= TOKENS[i % TOKENS.length]; });
+    all.forEach((s, i) => { const job = this.store.job(s.id); if (planWaits(job) || openQuestions(job).length || openFindings(job).length) waiting[s.id] = true; colors[s.id] ??= TOKENS[i % TOKENS.length]; });
     for (const [key, v] of [["crew.waiting", waiting], ["space.colors", colors]]) if (JSON.stringify(v) !== JSON.stringify(shared(key) ?? {})) setShared(key, v);
   }
 
@@ -49,9 +49,9 @@ export class Side {
   // What waits for you. In another space it can be settled right here; for the shown one, the panel has it.
   need(t, n, space) {
     if (n.kind === "prompt") return this.line(t, `need-${n.terminal}`, "blocked", clip(n.text, 70), `${space.name} · Waiting in its terminal`, n.at, () => run("agent.focus", { terminal: n.terminal }));
-    const job = this.store.job(n.space), open = (cx) => openLead(cx, n.space, job, n.q ? { question: n.q.id } : { plan: true }), id = `need-${n.space}-${n.q?.id ?? n.kind}`, plan = n.kind === "plan";
+    const job = this.store.job(n.space), open = (cx) => openLead(cx, n.space, job, n.q ? { question: n.q.id } : n.task ? { task: n.task } : { plan: true }), id = `need-${n.space}-${n.q?.id ?? n.task ?? n.kind}`, plan = n.kind === "plan";
     const pill = (key, label, busyKey, cmd, args, tip) => button(t, `${id}-${key}`, clip(label, 24), (cx) => cx.spawn(async (cx) => { await this.store.act(cx, busyKey, cmd, n.space, args); }), { busy: this.store.busy.has(busyKey), tip });
-    return this.line(t, id, "blocked", clip(n.text, 120), `${space.name} · ${plan ? "Plan to approve" : "Lead asks"}`, n.at, open, space.active ? null : h_flex().flex_wrap().gap(5).pt(5)
+    return this.line(t, id, "blocked", clip(n.text, 120), `${space.name} · ${plan ? "Plan to approve" : n.task ? "Decide what to fix" : "Lead asks"}`, n.at, open, space.active || n.task ? null : h_flex().flex_wrap().gap(5).pt(5)
       .children(plan ? [pill("yes", "Approve", `plan-${n.space}`, "approve")] : (n.q.options ?? []).slice(0, 3).map((o, i) => pill(`o${i}`, o.label, n.q.id, "answer", { id: n.q.id, text: o.label }, o.note))));
   }
 

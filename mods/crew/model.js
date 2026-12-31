@@ -36,17 +36,23 @@ export const leadQuestions = (job) => (job?.questions ?? []).filter((q) => !q.an
 export const nowTasks = (job) => (job?.tasks ?? []).filter((x) => (x.round ?? 1) === (job.round ?? 1) || !x.ended);
 // A round goes by the name the plan gives it ("Wave 3"), and what comes next by the start of its line.
 export const jobName = (job) => job.title ?? plain(firstLine(job.goal));
-export const roundName = (job, n = job.round ?? 1) => job.names?.[n] ?? `Round ${n}`;
+// Without a name it goes by its first task: a bare "Round 3" reads like the plan's own "Wave 3", which it need not be.
+export const roundName = (job, n = job.round ?? 1) => { const list = job.tasks.filter((x) => (x.round ?? 1) === n); return job.names?.[n] ?? (list.length ? `${list[0].title}${list.length > 1 ? ` and ${list.length - 1} more` : ""}` : "This round"); };
+export const roundShort = (job) => { const s = job.names?.[job.round ?? 1]?.split(/[:：–—]/)[0].trim(); return s && s.length <= 32 ? s : ""; };
 export const nextName = (job) => { const s = /^[^:：–—(]+/.exec(job?.later?.[0] ?? "")?.[0].trim(); return s && s.length <= 24 ? s : "Next round"; };
 // What the lead answered a worker without asking the person, this round. It needs a source for that, and the person may see it differently.
 export const decisions = (job) => (job?.questions ?? []).filter((q) => q.by === "lead" && q.basis !== "person" && nowTasks(job).some((x) => x.id === q.from));
 export const reviewers = (job, round = job.round ?? 1) => job.tasks.filter((x) => x.role === "reviewer" && (x.round ?? 1) === round);
 // What the person wrote that the lead has read and not answered.
 export const unanswered = (job) => (job?.talk ?? []).filter((m) => m.from === "you" && m.to === "lead" && !m.unread && !m.reply && !m.settled);
+// A review that found something worth fixing is not the end of a round: the person says what gets fixed. Only small things wait for nobody.
+export const serious = (list) => (list ?? []).filter((f) => f.level === "high").length;
+export const openFindings = (job) => nowTasks(job).filter((x) => x.role === "reviewer" && x.ended && !x.decided && x.summary?.findings?.some((f) => f.level !== "low"));
+export const foundLine = (list) => `${plural(list.length, "problem")}${serious(list) ? `, ${serious(list)} serious` : ""}`;
 export const planWaits = (job) => job?.plan === "proposed";
 export const taskOf = (job, id) => (job?.tasks ?? []).find((x) => x.id === id) ?? null;
 // A task with an open question needs the person, whatever its worker last reported.
-export const taskState = (job, task) => (openQuestions(job).some((q) => q.from === task.id || q.about === task.id) ? "blocked" : task.status);
+export const taskState = (job, task) => (openQuestions(job).some((q) => q.from === task.id || q.about === task.id) || openFindings(job).some((x) => x.id === task.id) ? "blocked" : task.status);
 export function counts(job) {
   const c = { total: 0, done: 0, working: 0, blocked: 0, queued: 0, failed: 0 };
   for (const x of job?.tasks ?? []) { c.total++; c[taskState(job, x)]++; }
@@ -62,6 +68,7 @@ export function needs(states) {
     const job = current(s);
     if (!job) continue;
     if (planWaits(job)) out.push({ kind: "plan", space, at: job.planned ?? job.started, text: `Plan ready: ${plural(job.tasks.filter((x) => x.status === "queued").length, "task")}`, role: "lead" });
+    for (const x of openFindings(job)) out.push({ kind: "findings", space, at: x.ended, text: `Review found ${foundLine(x.summary.findings)}`, task: x.id, role: "reviewer" });
     for (const q of openQuestions(job)) out.push({ kind: "question", space, at: q.at, text: q.text, q, role: taskOf(job, q.from)?.role ?? "lead" });
   }
   return out.sort((a, b) => a.at - b.at);
@@ -129,6 +136,7 @@ export function activity(job) {
   for (const x of job.tasks) {
     for (const s of x.steps ?? []) out.push({ ...s, who: x.id });
     if (x.ended) out.push({ at: x.ended, who: x.id, kind: x.status === "failed" ? "failed" : "done", text: x.summary?.result ?? cap(x.status) });
+    if (x.decided) out.push({ at: x.decided.at, who: "you", kind: "yes", text: x.decided.fix.length ? `Asked to fix ${x.decided.fix.length} of ${plural(x.summary?.findings?.length ?? 0, "problem")}` : "Left the problems from the review as they are" });
   }
   for (const r of job.reports ?? []) out.push({ at: r.at, who: "lead", kind: "done", text: r.result });
   for (const q of job.questions) { out.push({ at: q.at, who: q.from, kind: "ask", to: q.to ?? "you", open: !q.answer && q.to !== "lead", text: q.text, q }); if (q.answer) out.push({ at: q.answered, who: q.by ?? "you", kind: "say", to: q.from, text: q.answer, of: q.id }); }
@@ -175,6 +183,7 @@ export function headline(job) {
   if (planWaits(job)) return "Plan waiting for you";
   const open = openQuestions(job).length;
   if (open) return `${open} waiting for you`;
+  if (openFindings(job).length) return "Review waiting for you";
   if (job.report) return toAccept(job).length ? `${plural(toAccept(job).length, "task")} to accept` : job.later?.length ? `${nextName(job)} is next` : "Finished";
   if (c.working) return `${c.working} working`;
   return c.failed ? `${c.failed} failed` : "Getting started";

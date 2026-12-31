@@ -45,6 +45,8 @@ const line = (s, n = 600) => String(s ?? "").trim().slice(0, n);
 const WORDS = {
   approve: "Plan approved. Start the work.", answer: (q, a) => `Answer to "${q}": ${a}`,
   next: (part, all) => `Go on with ${all ? "everything that is left in the plan, round by round, starting with" : "the next part only"}: ${part}. Changes the crew made before may still be uncommitted; that is expected, build on them.`,
+  decide: (x, fix, list) => !fix.length ? `The person read the review ${x.id} and leaves its problems as they are. Name them in your report.`
+    : `The person read the review ${x.id} and wants these problems fixed:\n${fix.map((f) => `- ${f.text}${f.where ? ` (${f.where})` : ""}`).join("\n")}\n${list.length > fix.length ? "The others stay as they are. " : ""}Have them fixed ("fix" with the agent that made it, or a new round), then have the fixes reviewed. Don't start the next part of the plan yet.`,
   review: "Please add a reviewer to check this change, including its security.",
 };
 const STEPS = 80, FILES = 200, TALK = 60;
@@ -129,12 +131,29 @@ export const commands = {
   next(space, { all, closed } = {}, deliver = send) {
     const job = read(space), part = job.later?.[0];
     if (!job.report || !part) fail("nothing is left to go on with");
-    const text = WORDS.next(part, all);
+    const left = job.tasks.filter((x) => x.decided).flatMap((x) => (x.summary?.findings ?? []).filter((_f, i) => !x.decided.fix.includes(i))), text = WORDS.next(part, all) + (left.length ? ` The person left ${left.length} review problems open on purpose; don't fix them unasked.` : "");
     if (!closed) deliver(job.lead.terminal, text);
     update(space, (_s, j) => {
       (j.reports ??= []).push({ ...j.report, at: j.ended, round: j.round ?? 1 }); delete j.report; delete j.ended;
       if (all) j.auto = true; Object.assign(j.lead, { now: "Planning what comes next" }, closed ? { pending: text } : {});
     });
+  },
+  // What to do with a review's problems: `fix` holds their numbers in the list. A lead that waits in its tool picks this up there.
+  decide(space, { id, fix = [], closed }, deliver = send) {
+    const job = read(space), x = taskOf(job, id) ?? fail("no such task"), list = x.summary?.findings ?? [], picked = fix.map((i) => list[i] ?? fail("no such problem")), text = WORDS.decide(x, picked, list);
+    if (x.decided) fail("already decided");
+    const there = listens(job, "lead"), say = !there && picked.length > 0;
+    if (say && !closed) deliver(job.lead.terminal, text);
+    update(space, (_s, j) => {
+      taskOf(j, id).decided = { at: Date.now(), fix, told: say };
+      if (!picked.length) return;
+      if (j.report) { (j.reports ??= []).push({ ...j.report, at: j.ended, round: j.round ?? 1 }); delete j.report; delete j.ended; }
+      Object.assign(j.lead, { now: "Planning the fixes" }, say && closed ? { pending: text } : {});
+    });
+  },
+  // The decisions a waiting lead has not heard, once.
+  verdicts(space) {
+    return update(space, (_s, j) => (j?.tasks ?? []).filter((x) => x.decided && !x.decided.told).map((x) => { x.decided.told = true; const list = x.summary?.findings ?? []; return WORDS.decide(x, x.decided.fix.map((i) => list[i]), list); }).join("\n\n"));
   },
   review(space, _a, deliver = send) { commands.say(space, { to: "lead", text: WORDS.review }, deliver); },
   auto(space, { on }) { update(space, (_s, j) => { need(j).auto = Boolean(on); }); },
@@ -208,7 +227,7 @@ export const commands = {
     const rest = job.tasks.slice(job.tasks.indexOf(x) + 1);
     if (x.role === "worker" && job.tasks.some((y) => y !== x && y.role === "worker" && y.root && y.root === x.root && (y.status === "working" || (rest.includes(y) && y.started)))) fail(`another worker changed ${x.repo} after ${id}: plan a new task instead`);
     deliver(x.terminal ?? fail(`${id} has no terminal: plan a new task instead`), say);
-    update(space, (_s, j) => { const y = taskOf(j, id); Object.assign(y, { status: "working", fixes: (y.fixes ?? 0) + 1 }); for (const k of ["summary", "ended", "accepted", "told"]) delete y[k]; delete j.report; delete j.ended; talk(j, "lead", id, text); });
+    update(space, (_s, j) => { const y = taskOf(j, id); Object.assign(y, { status: "working", fixes: (y.fixes ?? 0) + 1 }); for (const k of ["summary", "ended", "accepted", "told", "decided"]) delete y[k]; delete j.report; delete j.ended; talk(j, "lead", id, text); });
   },
   // `kind` and `text` open a step; `out` and `ok` finish the newest one.
   // Tool calls overlap, so theirs carry a `key`, and `end` once they are over.
